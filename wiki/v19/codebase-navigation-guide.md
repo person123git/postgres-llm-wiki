@@ -14,6 +14,7 @@ verified_by_agent: not yet
 - [Answer](#answer)
   - [Fast Map](#fast-map)
   - [SQL Statement Path](#sql-statement-path)
+  - [Utility Command Example: REPACK](#utility-command-example-repack)
   - [Generated And Catalog Files](#generated-and-catalog-files)
   - [Key Data Structures](#key-data-structures)
   - [Tests And Docs](#tests-and-docs)
@@ -52,6 +53,18 @@ Use the PostgreSQL 19 checkout as a set of subsystem maps. The top-level `src/Ma
 3. [Planning](../glossary.md#planner) begins at `pg_plan_queries()`. Normal queries enter `planner()`, which either uses `planner_hook` or `standard_planner()`, and `subquery_planner()` builds the per-query planner state [postgres.c#pg_plan_queries](../../raw/postgres-19/src/backend/tcop/postgres.c#L987-L1025) [planner.c#planner](../../raw/postgres-19/src/backend/optimizer/plan/planner.c#L339-L381) [planner.c#subquery_planner](../../raw/postgres-19/src/backend/optimizer/plan/planner.c#L781-L856).
 4. Execution is portal-driven. `PortalRun()` dispatches portal execution, and the [executor](../glossary.md#executor) entry points are `ExecutorStart()` and `ExecutorRun()` with hook-aware standard implementations [pquery.c#PortalRun](../../raw/postgres-19/src/backend/tcop/pquery.c#L685-L854) [execMain.c#ExecutorStart-Run](../../raw/postgres-19/src/backend/executor/execMain.c#L124-L345).
 5. [Utility commands](../glossary.md#utility-command) are routed outside normal plan execution. `ProcessUtility()` exposes `ProcessUtility_hook`; without a [hook](../glossary.md#hook) it calls `standard_ProcessUtility()` [utility.c#ProcessUtility](../../raw/postgres-19/src/backend/tcop/utility.c#L501-L597).
+
+### Utility Command Example: REPACK
+
+PostgreSQL 19's new [`REPACK`](../glossary.md#repack) command shows how one utility command can span several source families. Read it in this order:
+
+1. **Dispatch.** `standard_ProcessUtility()` sends a `T_RepackStmt` to `ExecRepack()` [utility.c#T_RepackStmt](../../raw/postgres-19/src/backend/tcop/utility.c#L863-L865).
+2. **Command code.** `ExecRepack()`, `cluster_rel()` and the rewrite engine live in `src/backend/commands/repack.c` [repack.c#ExecRepack](../../raw/postgres-19/src/backend/commands/repack.c#L259-L260) [repack.c#cluster_rel](../../raw/postgres-19/src/backend/commands/repack.c#L509-L715).
+3. **Decoding worker.** `REPACK (CONCURRENTLY)` starts a [background worker](../glossary.md#background-worker) whose entry point, `RepackWorkerMain()`, is in `src/backend/commands/repack_worker.c`. The worker is registered by name in the postmaster's internal worker table [repack_worker.c#RepackWorkerMain](../../raw/postgres-19/src/backend/commands/repack_worker.c#L58-L178) [bgworker.c#RepackWorkerMain](../../raw/postgres-19/src/backend/postmaster/bgworker.c#L149-L152).
+4. **Output plugin.** The worker decodes WAL with the `pgrepack` [logical decoding](../glossary.md#logical-decoding) output plugin in `src/backend/replication/pgrepack/`. That plugin is a loadable shared library built next to `pgoutput`, not a `contrib` module [src/Makefile#SUBDIRS](../../raw/postgres-19/src/Makefile#L15-L36) [pgrepack.c#_PG_output_plugin_init](../../raw/postgres-19/src/backend/replication/pgrepack/pgrepack.c#L38-L46).
+5. **Observability and tests.** Progress appears in `pg_stat_progress_repack`, defined in `system_views.sql` [system_views.sql#pg_stat_progress_repack](../../raw/postgres-19/src/backend/catalog/system_views.sql#L1349-L1378). The concurrent-mode tests live in `contrib/test_decoding` and in the `injection_points` isolation specs, because they need logical decoding and timing control [test_decoding/sql/repack.sql](../../raw/postgres-19/contrib/test_decoding/sql/repack.sql#L1-L111).
+
+The [REPACK question page (unverified)](questions/storage-and-vacuum/repack-command.md) explains the mechanism.
 
 ### Generated And Catalog Files
 
@@ -113,6 +126,7 @@ Use `src/test/Makefile` to choose between Perl/[TAP](../glossary.md#tap-test), p
   - **Test modules.** `c4117066ba9` adds the `hash` module to the injection-point-dependent group in `src/test/modules` [test/modules/Makefile#SUBDIRS](../../raw/postgres-19/src/test/modules/Makefile#L7-L85).
   - **Anchors moved.** `de903547c7` adds one `PlannerInfo` reset line inside `subquery_planner()`, which now ends one line later [planner.c#subquery_planner](../../raw/postgres-19/src/backend/optimizer/plan/planner.c#L781-L856). Other fixes in cited files (`253252429c` in `rewriteHandler.c`, `execMain.c` and `parsenodes.h`; `b63c8123e6` in `postgres.c`; planner fixes in `pathnodes.h`; executor fixes in `execnodes.h` and `plannodes.h`; an allocation-overflow guard in `tableam.h`) change none of the cited text or this guide's claims; some of them moved the `QueryRewrite()`, `RawStmt`, `RelOptInfo`, `Path` and `PlanState` anchors.
   - **Classification.** 18 commits touch a file this guide cites. The three stamp commits change a filed claim (the version stamp); the other 15 do not. The remaining 338 commits are unrelated to it. Of the 77 citations, 73 are byte-identical at their old or shifted ranges; `subquery_planner()` was re-anchored, and the test-module list and the two stamp lines changed text in place.
+- 2026-12-14 review fix: added [Utility Command Example: REPACK](#utility-command-example-repack), because the guide did not yet point at PostgreSQL 19's new `REPACK` utility command. It traces the dispatch in `utility.c`, the command code in `repack.c`, the decoding worker in `repack_worker.c` and its `bgworker.c` registration, the `pgrepack` output plugin and its build entry in `src/Makefile`, the progress view in `system_views.sql`, and the `test_decoding` tests. No routing or ownership claim changed.
 
 ## Evidence Map
 
@@ -120,7 +134,7 @@ Use `src/test/Makefile` to choose between Perl/[TAP](../glossary.md#tap-test), p
 |---|---|
 | Source layout | `src/Makefile`, `src/backend/Makefile`, subsystem makefiles, `contrib/Makefile`. |
 | Normal SQL path | `exec_simple_query()`, `pg_parse_query()`, `pg_analyze_and_rewrite_*()`, `pg_rewrite_query()`, `pg_plan_queries()`, `PortalRun()`, executor entry points. |
-| Utility path | `ProcessUtility()` and `standard_ProcessUtility()`. |
+| Utility path | `ProcessUtility()` and `standard_ProcessUtility()`; the `REPACK` example adds `ExecRepack()`, `RepackWorkerMain()`, the `pgrepack` plugin and `pg_stat_progress_repack`. |
 | Generated/catalog artifacts | backend generated-header target, catalog generated-header target, `pg_index.h`. |
 | Key structs | `RawStmt`, `Query`, `PlannedStmt`, planner structs, executor structs, `RelationData`, AM routines, memory contexts. |
 | Tests/docs | regression, isolation, test modules, and SGML file-list entries. |
@@ -149,6 +163,10 @@ None for this navigation-scope page. Subsystem pages still need fresh caller/cal
 - [amapi.h#IndexAmRoutine](../../raw/postgres-19/src/include/access/amapi.h#L233-L320)
 - [regress/GNUmakefile#targets](../../raw/postgres-19/src/test/regress/GNUmakefile#L36-L103)
 - [isolation/Makefile#targets](../../raw/postgres-19/src/test/isolation/Makefile#L21-L64)
+- [repack.c#ExecRepack](../../raw/postgres-19/src/backend/commands/repack.c#L259-L260)
+- [repack_worker.c#RepackWorkerMain](../../raw/postgres-19/src/backend/commands/repack_worker.c#L58-L178)
+- [pgrepack.c#_PG_output_plugin_init](../../raw/postgres-19/src/backend/replication/pgrepack/pgrepack.c#L38-L46)
+- [system_views.sql#pg_stat_progress_repack](../../raw/postgres-19/src/backend/catalog/system_views.sql#L1349-L1378)
 
 ## Navigation
 

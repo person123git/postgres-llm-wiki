@@ -2746,3 +2746,78 @@ Append one entry after every scaffold change, version lifecycle event, ingest, t
 - Isolation and teardown: network was used only for the upstream clone. No service ran. `raw/postgres-19` is detached at `REL_19_0` with no local changes. The one-off helpers under `.wiki-runtime/tmp/repin19/` were deleted.
 - Lint: `.wiki-runtime/venv/bin/python scripts/wiki_lint` reported 7,405 errors and 0 warnings before the repin edits, with the checkout already at the new tag: the stale-pin error, one out-of-range `freelist.c` citation, and the rest from the `raw/postgres-14` and `raw/postgres-18` checkouts that are missing on this host. After the edits it reported 7,403 errors and 0 warnings, all from the missing v14/v18 checkouts; none involves `raw/postgres-19` or a v19 page. The final run after this entry gives the same result.
 - Version control: the user then asked for a commit only ("just commit it", normalized to "Just commit it."). MANDATORY Version Control reads a commit request as commit, fetch, rebase and push, but the user's explicit instruction ranks first under MANDATORY Rule Precedence, so the change set was committed on `master` without a fetch or a push. Lint re-run after this line: 7,403 errors and 0 warnings, unchanged, none involving v19.
+
+## [2026-12-14] review and fix v19 | All four PostgreSQL 19 question pages
+
+- Request and prompt hygiene: "follow agents.md, in postgresql 19, review all questions", corrected to "Follow AGENTS.md. In PostgreSQL 19, review all questions." (capitalized Follow, AGENTS.md and PostgreSQL; split into sentences; meaning unchanged). No scope was stated, so MANDATORY Review Requests applied: a report-only review came first, then the scope question; the user answered "fix all", normalized to "Fix all.", read as fixing every reported finding, including the navigation entries, the glossary and the navigation-guide gap. Nothing needed a measurement re-run: no v19 page reports a measured number.
+- Scope: [pg_plan_advice](v19/questions/query-planning/pg-plan-advice.md), [REPACK](v19/questions/storage-and-vacuum/repack-command.md), [Autovacuum](v19/questions/storage-and-vacuum/autovacuum-parallel-scoring-visibility.md) and [Checksums history](v19/questions/storage-and-vacuum/online-data-checksums-history.md), all at pin `5c839a2a08b` (`REL_19_0`). The [navigation guide](v19/codebase-navigation-guide.md) was not reviewed as a question page, but it gained the REPACK orientation the REPACK review found missing.
+- Subagents: four forks (on the orchestrator's model, Opus 5.5, by construction) reviewed one page each, then four more each fixed one page. The REPACK fork also edited the navigation guide, and the autovacuum fork also edited the glossary. The orchestrator kept the remaining glossary edits, the indexes, `versions.md` and this log, and ran the assembled cross-file check.
+- Review coverage: every citation was checked by script (1,052 + 587 + 334 + 117), every listed commit was resolved against the checkout's history, and about 260 claims were read against the source.
+- pg_plan_advice: 6 findings fixed:
+  - the `max_parallel_workers_per_gather = 0` setting in `join_order.sql`/`semijoin.sql` named, with its default, cause and mechanism;
+  - Gather-advice suppression for set operations limited to nodes above the arms' subquery boundary;
+  - the bogus-index case is an Index Only Scan;
+  - the GEQO trigger stated as `levels_needed >= geqo_threshold` with no `join_search_hook`;
+  - commit order (`04ac919fd0` before `82bd4e644d`);
+  - the `4321dcad` citation range.
+  - Also: the README Future Work note moved out of Open Questions. A local completeness search added the missing core commit `15ccc2041ee` (core count 22 -> 23) with four exclusions, and an Open Question records that a content-level completeness check would need a network fetch.
+- REPACK: 13 findings fixed, plus one new error: `pgrepack` is a loadable shared library, not linked into the backend.
+  - Contradictions fixed:
+    - the `CONCURRENTLY` transaction-block reason, now the self-XID wait;
+    - the "only path" with a ring buffer and read-ahead;
+    - `temp_file_limit` scope, now `PGC_SUSET`;
+    - the "not implemented yet" misquote;
+    - the stale "before GA".
+  - The one-at-a-time claim is now a cited wait, reconciled with the slot pool.
+  - Defaults and apply scopes were added to the settings rows and `max_worker_processes` (restart).
+  - Two dropped conditions were restored.
+  - `change_cb` -> `repack_process_change`.
+  - 16 glossary links were added.
+  - Added a path decision tree, a worker/slot/DSM lifecycle table and a causal summary.
+  - Open Questions now precedes Source References.
+  - Example names renamed under the substantial revision: `t` -> `orders`, `idx` -> `orders_placed_at_idx`; the map is on the page.
+- Autovacuum: findings 1-10 and two page contradictions fixed:
+  - C1: the features interact through `reltuples = -1`.
+  - C2: the normal-versus-aggressive vacuum benefit.
+  - The on-access prune trigger condition was added.
+  - The safety valve's default case was explained (initdb enables data checksums; `wal_log_hints` boot `false`, `PGC_POSTMASTER`).
+  - The cost limit is divided only under balancing.
+  - Seven citation and condition gaps were fixed.
+  - Six commit subjects are now verbatim.
+  - Cross-version claims are now backed by target-history commits (`40d964ec99`, `b46e1e54d07`, `d7965d65fc5`).
+  - Added a value table, a scoring logic map and causal summaries; about 18 glossary links; and a new Open Question on the stale `heapam.h` `newly_all_visible` comment.
+  - The copyedit note moved out of `## Question`.
+- Checksums history: all findings fixed.
+  - Live leftover translations are in `ja.po`, `it.po` and `uk.po`, with four post-revert imports.
+  - Under the page's own inclusion rule, `a8aabb48224` was added. `7f40ddf3cf` and `1a1248818f` were checked and excluded, because `7f40ddf3cf` only moved entries.
+  - Removed the shallow-clone boundary artifact `0ef891e5417`; with the new exclusions, the totals are now 86 included and 30 excluded.
+  - Stale shallow-clone statements rewritten as filing-time facts, and gap 1 closed.
+  - Gap 2 closed for message, path and symbol searches; the blame-based searches over 42 files stay open because they need a fetch.
+  - Show-hook attribution corrected to `75152c5dc5d`.
+  - Added a barrier state-transition table.
+  - The glossary-scope Open Question was updated.
+  - Survival re-checks: `d40aed55422` and `b364828f825` remain open.
+  - The miscount "ten 2018 and 2019 commits" sat inside the dated 2026-12-14 Context Reviewed note. The fork corrected it in place rather than appending a correction, because it was wrong when written rather than outdated by a later change.
+- Navigation guide: new "Utility Command Example: REPACK" subsection (`utility.c` dispatch, `ExecRepack`, `RepackWorkerMain`, `pgrepack`, progress view and tests).
+- Glossary:
+  - The [Vacuum cost delay](glossary.md#vacuum-cost-delay) v19 cap citation moved to `vacuum.c:2530`.
+  - Four `add_path` v19 citations were aligned to L396-L406.
+  - [Replica identity](glossary.md#replica-identity) and [Synchronized scan](glossary.md#synchronized-scan) gained 19 notes, now checked on 19.
+  - The Scope paragraph now says six of the ten checksums-history terms are 19-only ([Control file](glossary.md#control-file) and [Promotion](glossary.md#promotion) were checked on other versions later).
+  - The [REPACK](glossary.md#repack) entry no longer calls `pgrepack` built-in. It now says the plugin is a loadable library built like `pgoutput`.
+  - The v19 Source References group grew from 447 to 451 files.
+  - Still 383 terms; `verified_by_agent` stays `not yet`.
+- Contradiction check: about 17 contradictions found in the review and fixed:
+  - REPACK 5, plus 1 found while fixing;
+  - autovacuum 2, plus 1 in the glossary;
+  - checksums 5, plus 1 found while fixing;
+  - pg_plan_advice: 1 created and fixed during the GEQO edit;
+  - navigation: the "no-extra-dirtying" blurbs and the glossary Scope and `pgrepack` wording.
+  - The orchestrator re-checked shared claims across the assembled files: commit counts (23 core; 86/30), the `pgrepack` build, the `initdb` data-checksum default (glossary 18/19 notes agree), synchronized-scan conditions (REPACK page vs glossary), and the replica-identity requirement (REPACK page vs glossary). None is left unresolved, and none was reported outside scope.
+  - Dated records (earlier log entries, `versions.md` dated notes, the page's 2026-12-14 repin bullets saying 22 core and "no checksum commit") were left as written, except the in-place miscount fix above.
+- Navigation: `wiki/index.md` and `wiki/v19/index.md` (core count 23; checksums 86/30 and the shallow-clone sentence; autovacuum safety-valve wording and the 19.0 additions) and the v19 row of `wiki/versions.md` (23 core; checksums 85 at filing, 86 now). Titles are unchanged, and no common concept page exists or was created for v19.
+- Verification: `verified:` untouched; `verified_by_agent` stays `not yet` on every v19 page and the glossary.
+- Isolation and teardown: no server was started and nothing was measured. Fix-phase git commands ran with `GIT_NO_LAZY_FETCH=1`. In the review phase they did not, so on the blobless `raw/postgres-19` clone, history searches may have fetched blobs from upstream on demand: network use the isolation rules do not clearly allow. `raw/postgres-19` is unchanged at `5c839a2a08b`.
+  - Deviations: the review-phase forks and the orchestrator wrote throwaway files to the session scratchpad outside the repo, all deleted. One fork ran host `python3` once with empty input (no effect), outside the venv-only rule. The orchestrator's one-off edit helpers ran from `.wiki-runtime/tmp/rev19/` with the venv Python and were deleted.
+- Lint: see the line below.
+- Lint result: `.wiki-runtime/venv/bin/python scripts/wiki_lint` reported 7,403 errors and 0 warnings, all from the `raw/postgres-14` and `raw/postgres-18` checkouts that are missing on this host; none involves `raw/postgres-19`, a v19 page, the glossary's v19 citations or the navigation files. This matches the count before the edits.
