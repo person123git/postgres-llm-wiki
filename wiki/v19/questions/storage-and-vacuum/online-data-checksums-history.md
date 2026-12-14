@@ -1,7 +1,7 @@
 ---
 type: question
 version: 19
-pinned_commit: 1ecc48b9bcc377df867de3957d3abfbe5c14c2f9
+pinned_commit: 5c839a2a08b9b87a349be97371fac6c5a2873b10
 verified: false
 verified_by_agent: not yet
 ---
@@ -44,13 +44,15 @@ The asker chose two scope answers before drafting:
 
 Repin note (2026-10-09): the page is now pinned to `1ecc48b9bcc`. On the host that made this repin, `raw/postgres-19` is a full clone, not a shallow one; see the last [Context Reviewed](#context-reviewed) item and the first [Open Questions](#open-questions) item.
 
+Repin note (2026-12-14): the page is now pinned to the `REL_19_0` release tag, `5c839a2a08b` (stamped `19.0`, tagged 2026-11-16). The released 19.0, like `19rc1` and `19rc2`, does not contain the feature; see the timeline and the last [Context Reviewed](#context-reviewed) item.
+
 ## Answer
 
-**At the pinned commit, PostgreSQL 19 cannot turn [data checksums](../../../glossary.md#data-checksums) on or off in a running cluster.** The feature was committed on 2026-04-03 as `f19c0eccae9`. It shipped in 19beta1, 19beta2 and 19beta3. On 2026-09-16, `c05d5ce1236` reverted it on `REL_19_STABLE`, five days before the 19beta4 stamp `b73d13c32c8`. The revert message gives the reason. The feature "saw a number of postcommit fixes during the beta period", concerns were raised that more would surface after release, and the revert avoids "shipping code which may have bugs" (`c05d5ce1236`).
+**At the pinned 19.0 release, PostgreSQL 19 cannot turn [data checksums](../../../glossary.md#data-checksums) on or off in a running cluster.** The feature was committed on 2026-04-03 as `f19c0eccae9`. It shipped in 19beta1, 19beta2 and 19beta3. On 2026-09-16, `c05d5ce1236` reverted it on `REL_19_STABLE`, five days before the 19beta4 stamp `b73d13c32c8`. The revert message gives the reason. The feature "saw a number of postcommit fixes during the beta period", concerns were raised that more would surface after release, and the revert avoids "shipping code which may have bugs" (`c05d5ce1236`).
 
 What the pin offers instead:
 
-- The read-only `data_checksums` setting is a `bool` again. Its context is `PGC_INTERNAL`, so no configuration change can set it ([guc_parameters.dat#data_checksums](../../../../raw/postgres-19/src/backend/utils/misc/guc_parameters.dat#L581-L586)).
+- The read-only `data_checksums` setting is a `bool` again. Its context is `PGC_INTERNAL`, so no configuration change can set it ([guc_parameters.dat#data_checksums](../../../../raw/postgres-19/src/backend/utils/misc/guc_parameters.dat#L590-L595)).
 - The docs describe only initdb-time and offline changes ([wal.sgml:246-253](../../../../raw/postgres-19/doc/src/sgml/wal.sgml#L246-L253), [wal.sgml#checksums-offline-enable-disable](../../../../raw/postgres-19/doc/src/sgml/wal.sgml#L271-L282)).
 - The offline tool `pg_checksums` checks, enables or disables checksums on a stopped cluster only ([pg_checksums.c:1-5](../../../../raw/postgres-19/src/bin/pg_checksums/pg_checksums.c#L1-L5), [pg_checksums.c:584-598](../../../../raw/postgres-19/src/bin/pg_checksums/pg_checksums.c#L584-L598)).
 
@@ -96,8 +98,10 @@ The main commit and its 51 follow-ups make 52 commits. The revert names 30 of th
 | 2026-09-16 | Feature reverted; first cleanup | `c05d5ce1236`, `4a9a6c5a69c` |
 | 2026-09-17 | Second cleanup | `6b0760a10a3` |
 | 2026-09-21 | 19beta4 stamped without the feature | `b73d13c32c8` |
+| 2026-10-12, 2026-11-09 | 19rc1 and 19rc2 stamped without the feature | `0b8bff042a9`, `dffcca2e3c8` |
+| 2026-11-16 | 19.0 stamped without the feature (the pin) | `5c839a2a08b` |
 
-Each beta claim comes from `git merge-base --is-ancestor` in `raw/postgres-19`. `f19c0eccae9` is an ancestor of `REL_19_BETA1` through `REL_19_BETA4`, and `c05d5ce1236` is an ancestor of `REL_19_BETA4` only. The branch point is the merge base of `a281a3e6dbb` and the pin.
+Each beta claim comes from `git merge-base --is-ancestor` in `raw/postgres-19`. `f19c0eccae9` is an ancestor of `REL_19_BETA1` through `REL_19_BETA4`, `REL_19_RC1`, `REL_19_RC2` and `REL_19_0`, and `c05d5ce1236` is an ancestor of `REL_19_BETA4` and every later tag, but of no earlier beta. The branch point is the merge base of `a281a3e6dbb` and the pin.
 
 ### How the Reverted Feature Worked
 
@@ -162,7 +166,7 @@ The pinned 19 tree has the results of the last two: checksums on by default ([in
 
 | Commit | Date | Who | Subject | What it did | Named in revert | First beta |
 |---|---|---|---|---|---|---|
-| `097ab69d17f` | 2026-03-31 | Daniel Gustafsson | Formalize WAL record for XLOG_CHECKPOINT_REDO | Wrapped the record's `wal_level` in an `xl_checkpoint_redo` struct so later changes can add fields. The message says the change was "inspired by the online checksums patch" but "has value on its own". It survives the revert ([xlog_internal.h#xl_checkpoint_redo](../../../../raw/postgres-19/src/include/access/xlog_internal.h#L307-L311), [xlog.c:7213-7222](../../../../raw/postgres-19/src/backend/access/transam/xlog.c#L7213-L7222)). | no | beta1 |
+| `097ab69d17f` | 2026-03-31 | Daniel Gustafsson | Formalize WAL record for XLOG_CHECKPOINT_REDO | Wrapped the record's `wal_level` in an `xl_checkpoint_redo` struct so later changes can add fields. The message says the change was "inspired by the online checksums patch" but "has value on its own". It survives the revert ([xlog_internal.h#xl_checkpoint_redo](../../../../raw/postgres-19/src/include/access/xlog_internal.h#L307-L311), [xlog.c:7221-7230](../../../../raw/postgres-19/src/backend/access/transam/xlog.c#L7221-L7230)). | no | beta1 |
 | `f19c0eccae9` | 2026-04-03 | Daniel Gustafsson; authors Daniel Gustafsson and Magnus Hagander, co-author Tomas Vondra | Online enabling and disabling of data checksums | Added everything described in [How the Reverted Feature Worked](#how-the-reverted-feature-worked): 80 files, 5,132 insertions, including the 1,612-line `datachecksum_state.c` and the `test_checksums` module. The message credits reviews of an earlier version and says the tests that run pgbench concurrently are gated behind `PG_TEST_EXTRA`. | yes | beta1 |
 
 ### 2026: Follow-Up Commits
@@ -217,7 +221,7 @@ Nine follow-ups came after the 19beta3 stamp, so no beta carried them with the f
 | `dff11f846c4` | 2026-07-09 | Fujii Masao | doc: Fix data checksum progress reporting documentation | Added `pg_stat_progress_data_checksums` to the [progress reporting](../../../glossary.md#progress-reporting) summary and documented its counters as `bigint`. | no | beta2 |
 | `9d1d91a1433` | 2026-07-10 | Fujii Masao | Fix data checksum progress counter initialization | Counters start at -1 (shown as NULL) instead of 0. `blocks_done` resets for each fork. | no | beta2 |
 | `c479ea58e77` | 2026-07-10 | Fujii Masao | Fix data checksum processing for temp relations and dropped databases | Waits only for temporary relations that have storage. Shared catalogs count as processed only after a worker succeeds. Before this, a dropped database could let enabling finish without processing them. | no | beta2 |
-| `e3a27cad462` | 2026-07-16 | Gustafsson | doc: Fix link text for data checksums | Repaired link text that `67846550dc6` broke, in `storage.sgml`, `config.sgml` and `amcheck.sgml`; back-patched through 18. The revert names it, but all four added lines survive ([storage.sgml:800](../../../../raw/postgres-19/doc/src/sgml/storage.sgml#L800), [config.sgml:13267](../../../../raw/postgres-19/doc/src/sgml/config.sgml#L13267), [amcheck.sgml:424](../../../../raw/postgres-19/doc/src/sgml/amcheck.sgml#L424)). | yes | beta3 |
+| `e3a27cad462` | 2026-07-16 | Gustafsson | doc: Fix link text for data checksums | Repaired link text that `67846550dc6` broke, in `storage.sgml`, `config.sgml` and `amcheck.sgml`; back-patched through 18. The revert names it, but all four added lines survive ([storage.sgml:800](../../../../raw/postgres-19/doc/src/sgml/storage.sgml#L800), [config.sgml:13319](../../../../raw/postgres-19/doc/src/sgml/config.sgml#L13319), [amcheck.sgml:424](../../../../raw/postgres-19/doc/src/sgml/amcheck.sgml#L424)). | yes | beta3 |
 | `3aa54433b0c` | 2026-07-17 | Fujii Masao | Restrict pg_stat_io entries for data checksum processes | Taught `pgstat_tracks_io_object()` and `pgstat_tracks_io_op()` which I/O the launcher and workers can do, so [pg_stat_io](../../../glossary.md#pg_stat_io) drops rows that can never fill. | no | beta3 |
 | `2b6e7c0a7db` | 2026-07-21 | Peter Eisentraut | pg_upgrade: Message wording fix | Reworded a [pg_upgrade](../../../glossary.md#pg_upgrade) refusal to "data checksums are being enabled in the old cluster". The check fires for either in-progress state, since it tests `data_checksum_version > PG_DATA_CHECKSUM_VERSION` (`c05d5ce1236^:src/bin/pg_upgrade/controldata.c:740-746`). | no | beta3 |
 | `9eb77f9fc80` | 2026-07-28 | Gustafsson; Zsolt Parragi | Recheck checksum state before file_copy during CREATE DATABASE | Rechecks the state in `CreateDatabaseUsingFileCopy()` after an XID exists. Adds the injection point `createdb-before-catalog-insert`, which survives the revert. | no | beta3 |
@@ -239,7 +243,7 @@ Nine follow-ups came after the 19beta3 stamp, so no beta carried them with the f
 
 ### Release-Note Commits
 
-These commits wrote or edited the release-note item for the feature. The pinned `release-19.sgml` has no such item. Its only checksum item is the AVX2 checksum-speed entry ([release-19.sgml:2804-2814](../../../../raw/postgres-19/doc/src/sgml/release-19.sgml#L2804-L2814)).
+These commits wrote or edited the release-note item for the feature. The pinned `release-19.sgml` has no such item. Its only checksum item is the AVX2 checksum-speed entry ([release-19.sgml:3496-3507](../../../../raw/postgres-19/doc/src/sgml/release-19.sgml#L3496-L3507)).
 
 | Commit | Date | Who | What it did to the item | First beta |
 |---|---|---|---|---|
@@ -299,7 +303,7 @@ Each item cites the pin. `git blame` at the pin attributes each kept line to the
 |---|---|---|
 | `ChecksumStateType` with only `PG_DATA_CHECKSUM_OFF = 0` and `PG_DATA_CHECKSUM_VERSION = 1` | [checksum.h#ChecksumStateType](../../../../raw/postgres-19/src/include/storage/checksum.h#L18-L27) | `f19c0eccae9`, trimmed by `c05d5ce1236` |
 | `PG_DATA_CHECKSUM_OFF` labels in bootstrap, `pg_checksums` and `pg_upgrade`, and `pg_checksums` tests that compare with `PG_DATA_CHECKSUM_VERSION` instead of `0` | [bootstrap.c:244](../../../../raw/postgres-19/src/backend/bootstrap/bootstrap.c#L244), [pg_checksums.c:584-598](../../../../raw/postgres-19/src/bin/pg_checksums/pg_checksums.c#L584-L598), [pg_checksums.c:645-648](../../../../raw/postgres-19/src/bin/pg_checksums/pg_checksums.c#L645-L648), [controldata.c:743-750](../../../../raw/postgres-19/src/bin/pg_upgrade/controldata.c#L743-L750) | `b3a37ffbc5b`; the `PG_DATA_CHECKSUM_VERSION` tests on lines 588 and 596 are from `f19c0eccae9` |
-| `PIV_ZERO_BUFFERS_ON_ERROR`, which a zero-on-error read sets, and the ", buffer will be zeroed" message | [bufpage.h:499-503](../../../../raw/postgres-19/src/include/storage/bufpage.h#L499-L503), [bufmgr.c:8619-8624](../../../../raw/postgres-19/src/backend/storage/buffer/bufmgr.c#L8619-L8624), [bufpage.c#PageIsVerified](../../../../raw/postgres-19/src/backend/storage/page/bufpage.c#L149-L158) | `f19c0eccae9`, `250942b0d82` |
+| `PIV_ZERO_BUFFERS_ON_ERROR`, which a zero-on-error read sets, and the ", buffer will be zeroed" message | [bufpage.h:499-503](../../../../raw/postgres-19/src/include/storage/bufpage.h#L499-L503), [bufmgr.c:8625-8630](../../../../raw/postgres-19/src/backend/storage/buffer/bufmgr.c#L8625-L8630), [bufpage.c#PageIsVerified](../../../../raw/postgres-19/src/backend/storage/page/bufpage.c#L149-L158) | `f19c0eccae9`, `250942b0d82` |
 | `data_checksum_version_init` next to `data_checksum_version` in the control file, set at initdb and reported by `pg_control_init()` | [pg_control.h:224-231](../../../../raw/postgres-19/src/include/catalog/pg_control.h#L224-L231), [xlog.c#InitControlFile](../../../../raw/postgres-19/src/backend/access/transam/xlog.c#L4285-L4296), [pg_controldata.c:257](../../../../raw/postgres-19/src/backend/utils/misc/pg_controldata.c#L257) | `aaf8b9989f7`, `4a9a6c5a69c` |
 | A test that inits without checksums, enables them offline, and checks that `pg_control_init()` still reports 0 | [002_actions.pl:94](../../../../raw/postgres-19/src/bin/pg_checksums/t/002_actions.pl#L94), [002_actions.pl:128](../../../../raw/postgres-19/src/bin/pg_checksums/t/002_actions.pl#L128), [002_actions.pl:219-222](../../../../raw/postgres-19/src/bin/pg_checksums/t/002_actions.pl#L219-L222) | `c05d5ce1236` |
 | `pg_control` format version 1905 and WAL page magic 0xD122 | [pg_control.h:25](../../../../raw/postgres-19/src/include/catalog/pg_control.h#L25), [xlog_internal.h:35](../../../../raw/postgres-19/src/include/access/xlog_internal.h#L35) | `c05d5ce1236`, `4a9a6c5a69c` |
@@ -307,7 +311,7 @@ Each item cites the pin. `git blame` at the pin attributes each kept line to the
 | Data Checksums docs with an offline-only subsection | [wal.sgml#checksums](../../../../raw/postgres-19/doc/src/sgml/wal.sgml#L232-L283) | Blame: 15 lines from `c05d5ce1236`, 4 from `f19c0eccae9`, 1 from `397f0fd06ed`, and the rest older than this clone's history |
 | Checksum-failure counts are NULL again when checksums are off. `f19c0eccae9` had removed these checks. | [pgstatfuncs.c#pg_stat_get_db_checksum_failures](../../../../raw/postgres-19/src/backend/utils/adt/pgstatfuncs.c#L1178-L1194), [pgstatfuncs.c#pg_stat_get_db_checksum_last_failure](../../../../raw/postgres-19/src/backend/utils/adt/pgstatfuncs.c#L1196-L1215), [monitoring.sgml:3900-3918](../../../../raw/postgres-19/doc/src/sgml/monitoring.sgml#L3900-L3918) | `c05d5ce1236`, `6b0760a10a3` |
 | The injection point `createdb-before-catalog-insert`, which nothing else in `src/`, `doc/` or `contrib/` names | [dbcommands.c:68](../../../../raw/postgres-19/src/backend/commands/dbcommands.c#L68), [dbcommands.c:1507](../../../../raw/postgres-19/src/backend/commands/dbcommands.c#L1507) | `9eb77f9fc80` |
-| Translations of removed messages: obsolete `#~` entries, and live entries in `ja.po` that still point at the deleted `datachecksum_state.c` | [de.po:35408](../../../../raw/postgres-19/src/backend/po/de.po#L35408), [ja.po:717-721](../../../../raw/postgres-19/src/backend/po/ja.po#L717-L721), [ja.po:23941](../../../../raw/postgres-19/src/backend/po/ja.po#L23941) | translation imports |
+| Translations of removed messages: obsolete `#~` entries, and live entries in `ja.po` that still point at the deleted `datachecksum_state.c` | [de.po:35676](../../../../raw/postgres-19/src/backend/po/de.po#L35676), [ja.po:717-721](../../../../raw/postgres-19/src/backend/po/ja.po#L717-L721), [ja.po:21291](../../../../raw/postgres-19/src/backend/po/ja.po#L21291) | translation imports |
 
 What is gone at the pin:
 
@@ -378,12 +382,18 @@ These commits matched a search but are not part of the feature.
 - Common concepts: PostgreSQL 19 has no `common-concepts/` pages, so none is linked.
 - No server was started and nothing was measured.
 - 2026-10-09 repin, range `dae3463fa96..1ecc48b9bcc` (99 commits, `REL_19_BETA4-116-g1ecc48b9bcc`): no commit message in the range matches `checksum`: on the full clone, `git log -i --grep=checksum` returns 238 commits at both `dae3463fa96` and the new pin (the filing-time count of 68 was taken on the shallow clone). Three commits touch a file this page cites, and none changes a claim: `d26295f12ee` edits the `log_line_prefix` text in `config.sgml`, `3f5bfbce4c4` changes the `EnableLogicalDecoding()` call in `xlog_redo()`, and `720d03d59bc` adds the release notes' acknowledgments list. All 107 citations are byte-identical at their shifted ranges; `checksum.h`, `bufpage.c`, `pg_control.h`, and `pg_checksums` are unchanged across the range. The repinning host's checkout is not shallow (`git rev-list --count HEAD` is 65,275), so the shallow-clone facts above describe the filing environment; the commit list was not rebuilt against the full history (see [Open Questions](#open-questions)).
+- 2026-12-14 repin to the `REL_19_0` release tag, range `1ecc48b9bcc..5c839a2a08b` (356 commits, through `19rc1` and `19rc2`):
+  - `git log -i --grep=checksum` matches two commits in the range, and neither concerns the feature: `4232bf96ec` fixes WAL *record* CRC ("resource manager data checksum") failures under `wal_consistency_checking`, and `dde54ecde2` names data checksums only as one of the settings that decide whether a truncated VM page is WAL-logged. The count is 240 at the new pin against 238 at the old one.
+  - No commit touches `checksum.h`, `checksum_impl.h`, `checksum.c`, `src/bin/pg_checksums/`, or any path named `*checksum*` except the backend `.po` files, which three translation imports changed. `datachecksum_state.c` is still absent, and `pg_enable_data_checksums` still appears only in backend `.po` files.
+  - Of the 107 citations, 103 were byte-identical at shifted ranges. Four sat in changed text and were re-anchored by hand: the AVX2 release-note entry (twice; the whole file was reindented by `2f15cec90d`) and the `ja.po` `datachecksum_state.c:557` entry (twice; moved by the translation imports). Seven more `file:line` labels on shifted citations were corrected to match their targets, and the pre-existing `de.po:35408` label, which pointed at line 35676, now reads `de.po:35676`.
+  - Ancestry rechecked with `git merge-base --is-ancestor` on a fresh full clone (`git rev-parse --is-shallow-repository` prints `false`, 65,631 commits reach the tag): all ten 2018 and 2019 commits are ancestors of the pin; `f19c0eccae9` and `c05d5ce1236` are ancestors of `REL_19_RC1`, `REL_19_RC2` and `REL_19_0`.
+  - `51f55b13a4d`, formerly an open question, now resolves: it is the master commit "Handle invalid and dropped databases during checksum enable" (Daniel Gustafsson, 2026-07-28), the counterpart of `REL_19_STABLE`'s `e469e4784ea`. It is on master only, not an ancestor of the pin, and adds no commit to the `REL_19_STABLE` lists. `78e950cb8` still does not resolve, even with every branch fetched.
 
 ## Evidence Map
 
 | Claim | Evidence |
 |---|---|
-| Online transitions are absent at the pin | [guc_parameters.dat#data_checksums](../../../../raw/postgres-19/src/backend/utils/misc/guc_parameters.dat#L581-L586), [procsignal.h#ProcSignalBarrierType](../../../../raw/postgres-19/src/include/storage/procsignal.h#L48-L53), [rmgrlist.h:28-49](../../../../raw/postgres-19/src/include/access/rmgrlist.h#L28-L49), [wal.sgml:246-253](../../../../raw/postgres-19/doc/src/sgml/wal.sgml#L246-L253), and the absence checks |
+| Online transitions are absent at the pin | [guc_parameters.dat#data_checksums](../../../../raw/postgres-19/src/backend/utils/misc/guc_parameters.dat#L590-L595), [procsignal.h#ProcSignalBarrierType](../../../../raw/postgres-19/src/include/storage/procsignal.h#L48-L53), [rmgrlist.h:28-49](../../../../raw/postgres-19/src/include/access/rmgrlist.h#L28-L49), [wal.sgml:246-253](../../../../raw/postgres-19/doc/src/sgml/wal.sgml#L246-L253), and the absence checks |
 | Committed 2026-04-03; reverted 2026-09-16, with reasons | `f19c0eccae9` and `c05d5ce1236` messages |
 | Shipped in beta1 to beta3, not in beta4 | `git merge-base --is-ancestor` of `f19c0eccae9` and `c05d5ce1236` against the four `REL_19_BETA` tags |
 | First attempt 2018, reverted before 11beta1 | `1fde38beaa0`, `a228cc13aea` and `f5543d47bcb` messages; ancestry to `REL_11_BETA1` |
@@ -399,7 +409,7 @@ These commits matched a search but are not part of the feature.
 | `PG_CONTROL_VERSION` 1901 to 1902 to 1903 to 1905 | `git log -G'define PG_CONTROL_VERSION'`; [pg_control.h:25](../../../../raw/postgres-19/src/include/catalog/pg_control.h#L25) |
 | `XLOG_PAGE_MAGIC` 0xD121 to 0xD122 | `4a9a6c5a69c` diff; [xlog_internal.h:35](../../../../raw/postgres-19/src/include/access/xlog_internal.h#L35) |
 | Checksum-failure counts NULL again when off | `f19c0eccae9` `pgstatfuncs.c` hunk; [pgstatfuncs.c#pg_stat_get_db_checksum_failures](../../../../raw/postgres-19/src/backend/utils/adt/pgstatfuncs.c#L1178-L1194); `6b0760a10a3` |
-| The `e3a27cad462` fixes survive despite being named | [storage.sgml:800](../../../../raw/postgres-19/doc/src/sgml/storage.sgml#L800), [config.sgml:13267](../../../../raw/postgres-19/doc/src/sgml/config.sgml#L13267), [amcheck.sgml:424](../../../../raw/postgres-19/doc/src/sgml/amcheck.sgml#L424) |
+| The `e3a27cad462` fixes survive despite being named | [storage.sgml:800](../../../../raw/postgres-19/doc/src/sgml/storage.sgml#L800), [config.sgml:13319](../../../../raw/postgres-19/doc/src/sgml/config.sgml#L13319), [amcheck.sgml:424](../../../../raw/postgres-19/doc/src/sgml/amcheck.sgml#L424) |
 | Leftover injection point | [dbcommands.c:1507](../../../../raw/postgres-19/src/backend/commands/dbcommands.c#L1507); `9eb77f9fc80`; the `grep -rn` absence check |
 | Offline path at the pin | [pg_checksums.c:1-5](../../../../raw/postgres-19/src/bin/pg_checksums/pg_checksums.c#L1-L5), [pg_checksums.c:584-598](../../../../raw/postgres-19/src/bin/pg_checksums/pg_checksums.c#L584-L598), [initdb.c:167](../../../../raw/postgres-19/src/bin/initdb/initdb.c#L167) |
 
@@ -412,12 +422,13 @@ These commits matched a search but are not part of the feature.
   The asker chose not to fetch. `git -C raw/postgres-19 fetch --unshallow origin REL_19_STABLE`, followed by the searches in [Context Reviewed](#context-reviewed), would close both gaps.
 
   At the 2026-10-09 repin to `1ecc48b9bcc`, the checkout on the repinning host is a full clone: `git rev-parse --is-shallow-repository` prints `false`, and `466c5435fd4` resolves. On it, `git merge-base --is-ancestor` confirms that all ten commits named in [2018 to 2019: The First Attempt](#2018-to-2019-the-first-attempt) are ancestors of the pin, which closes the first gap. The second gap stays open: the seven searches were not re-run over the newly visible master history, so a feature-related commit there could still be missing.
+
+  At the 2026-12-14 repin to `REL_19_0`, on a fresh full clone, all ten commits are ancestors of `5c839a2a08b`. Two of the seven searches were run over the 290 master commits from the `REL_18_STABLE` branch point `9c5b9a280cb` (2025-06-29) to `466c5435fd4` (2025-08-07): `git log -i --grep=checksum`, and `git log -G` for `pg_enable_data_checksums`, `DataChecksumsNeedVerify`, `PROCSIGNAL_BARRIER_CHECKSUM` and `datachecksum`. Both returned nothing. The other five searches were not re-run there, so the gap is narrowed, not closed.
 - **`78e950cb8`.** The message of `25b922ec582` says this commit "added checksum state handling to all XLOG_CHECKPOINT records". The hash does not resolve in this clone. A blame of the lines `25b922ec582` changed attributes the checkpoint handling to `f19c0eccae9`, so the hash may be one that never reached the public tree. This clone cannot settle it.
-- **`51f55b13a4d`.** The message of `1d28812160d` names this hash for the `DROP DATABASE ... WITH (FORCE)` test, but it is not in this clone. On `REL_19_STABLE` that test arrived with `e469e4784ea`. The local `origin/master` ref stops at 2026-07-27, so a master counterpart from after that date cannot be checked here.
-- **`PG_CONTROL_VERSION` 1904.** The revert moved the version from 1903 to 1905. No commit in this clone's history sets 1904, and the revert message does not explain the skip.
+- **`PG_CONTROL_VERSION` 1904.** The revert moved the version from 1903 to 1905. No commit in this clone's history sets 1904, and the revert message does not explain the skip. At the 2026-12-14 repin, `git log --all -G` over `pg_control.h` on a full clone with every branch still finds no commit that defines 1904.
 - **Revert message against effect.** The message says it reverts the 30 named commits "in full, or in part". All four lines that `e3a27cad462` added are still at the pin, so that commit was not reverted at all. The message also does not mention the surviving `createdb-before-catalog-insert` injection point from `9eb77f9fc80`, which no test uses at the pin.
 - **Stale comment at the pin.** The comment above `data_checksum_version_init` still says the checksum state "can be changed during runtime" ([pg_control.h:224-228](../../../../raw/postgres-19/src/include/catalog/pg_control.h#L224-L228)). At the pin, only `InitControlFile()` and the offline `pg_checksums` write `data_checksum_version` ([xlog.c#InitControlFile](../../../../raw/postgres-19/src/backend/access/transam/xlog.c#L4285-L4296), [pg_checksums.c:645-648](../../../../raw/postgres-19/src/bin/pg_checksums/pg_checksums.c#L645-L648)). `aaf8b9989f7` wrote the comment while online changes existed.
-- **Leftover translations.** `ja.po` still carries live entries for removed feature messages ([ja.po:717-721](../../../../raw/postgres-19/src/backend/po/ja.po#L717-L721)). Whether a later translation import will retire them cannot be seen at this pin.
+- **Leftover translations.** `ja.po` still carries live entries for removed feature messages ([ja.po:717-721](../../../../raw/postgres-19/src/backend/po/ja.po#L717-L721)). They survive three translation imports after the revert (`1a1248818f`, `a8aabb4822`, `7f40ddf3cf`, the last on the 19.0 stamp day), so they ship in 19.0; the entry at [ja.po:21291](../../../../raw/postgres-19/src/backend/po/ja.po#L21291) still points at the deleted `datachecksum_state.c`. Whether a later minor release's import will retire them cannot be seen at this pin.
 - **Out of scope.** This page lists only commits reachable from the 19 pin. It does not assess master (20devel). The master counterparts of back-patched follow-ups, such as `32e4508db27` for `3aa54433b0c`, are in the local `origin/master` history but are not v19 evidence.
 - **Glossary scope.** The ten entries added for this page were checked on PostgreSQL 19 only, as the asker chose.
 
@@ -426,20 +437,20 @@ These commits matched a search but are not part of the feature.
 - [checksum.h#ChecksumStateType](../../../../raw/postgres-19/src/include/storage/checksum.h#L18-L27)
 - [bufpage.h:499-503](../../../../raw/postgres-19/src/include/storage/bufpage.h#L499-L503)
 - [bufpage.c#PageIsVerified](../../../../raw/postgres-19/src/backend/storage/page/bufpage.c#L149-L158)
-- [bufmgr.c:8619-8624](../../../../raw/postgres-19/src/backend/storage/buffer/bufmgr.c#L8619-L8624)
+- [bufmgr.c:8625-8630](../../../../raw/postgres-19/src/backend/storage/buffer/bufmgr.c#L8625-L8630)
 - [pg_control.h:25](../../../../raw/postgres-19/src/include/catalog/pg_control.h#L25)
 - [pg_control.h:224-231](../../../../raw/postgres-19/src/include/catalog/pg_control.h#L224-L231)
 - [pg_control.h:224-228](../../../../raw/postgres-19/src/include/catalog/pg_control.h#L224-L228)
 - [xlog.c#InitControlFile](../../../../raw/postgres-19/src/backend/access/transam/xlog.c#L4285-L4296)
 - [xlog.c#DataChecksumsEnabled](../../../../raw/postgres-19/src/backend/access/transam/xlog.c#L4666-L4674)
 - [xlog.c:4631-4633](../../../../raw/postgres-19/src/backend/access/transam/xlog.c#L4631-L4633)
-- [xlog.c:7213-7222](../../../../raw/postgres-19/src/backend/access/transam/xlog.c#L7213-L7222)
+- [xlog.c:7221-7230](../../../../raw/postgres-19/src/backend/access/transam/xlog.c#L7221-L7230)
 - [xlog.h:135](../../../../raw/postgres-19/src/include/access/xlog.h#L135)
 - [xlog_internal.h:35](../../../../raw/postgres-19/src/include/access/xlog_internal.h#L35)
 - [xlog_internal.h#xl_checkpoint_redo](../../../../raw/postgres-19/src/include/access/xlog_internal.h#L307-L311)
 - [procsignal.h#ProcSignalBarrierType](../../../../raw/postgres-19/src/include/storage/procsignal.h#L48-L53)
 - [rmgrlist.h:28-49](../../../../raw/postgres-19/src/include/access/rmgrlist.h#L28-L49)
-- [guc_parameters.dat#data_checksums](../../../../raw/postgres-19/src/backend/utils/misc/guc_parameters.dat#L581-L586)
+- [guc_parameters.dat#data_checksums](../../../../raw/postgres-19/src/backend/utils/misc/guc_parameters.dat#L590-L595)
 - [pg_controldata.c:257](../../../../raw/postgres-19/src/backend/utils/misc/pg_controldata.c#L257)
 - [pgstatfuncs.c#pg_stat_get_db_checksum_failures](../../../../raw/postgres-19/src/backend/utils/adt/pgstatfuncs.c#L1178-L1194)
 - [pgstatfuncs.c#pg_stat_get_db_checksum_last_failure](../../../../raw/postgres-19/src/backend/utils/adt/pgstatfuncs.c#L1196-L1215)
@@ -460,12 +471,12 @@ These commits matched a search but are not part of the feature.
 - [wal.sgml#checksums-offline-enable-disable](../../../../raw/postgres-19/doc/src/sgml/wal.sgml#L271-L282)
 - [monitoring.sgml:3900-3918](../../../../raw/postgres-19/doc/src/sgml/monitoring.sgml#L3900-L3918)
 - [storage.sgml:800](../../../../raw/postgres-19/doc/src/sgml/storage.sgml#L800)
-- [config.sgml:13267](../../../../raw/postgres-19/doc/src/sgml/config.sgml#L13267)
+- [config.sgml:13319](../../../../raw/postgres-19/doc/src/sgml/config.sgml#L13319)
 - [amcheck.sgml:424](../../../../raw/postgres-19/doc/src/sgml/amcheck.sgml#L424)
-- [release-19.sgml:2804-2814](../../../../raw/postgres-19/doc/src/sgml/release-19.sgml#L2804-L2814)
-- [de.po:35408](../../../../raw/postgres-19/src/backend/po/de.po#L35408)
+- [release-19.sgml:3496-3507](../../../../raw/postgres-19/doc/src/sgml/release-19.sgml#L3496-L3507)
+- [de.po:35676](../../../../raw/postgres-19/src/backend/po/de.po#L35676)
 - [ja.po:717-721](../../../../raw/postgres-19/src/backend/po/ja.po#L717-L721)
-- [ja.po:23941](../../../../raw/postgres-19/src/backend/po/ja.po#L23941)
+- [ja.po:21291](../../../../raw/postgres-19/src/backend/po/ja.po#L21291)
 
 ## Navigation
 
