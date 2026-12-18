@@ -58,7 +58,7 @@ The expression case differs from the plain case only in family 2.
 
 - **Plain column.** For an index on `customers (email)`, `ANALYZE` stores no index row in `pg_statistic`. The planner already has the table's statistics for `customers.email` ([catalogs.sgml#catalog-pg-statistic](../../../../raw/postgres-12/doc/src/sgml/catalogs.sgml#L6346-L6354)).
 - **Expression column.** For an index on `customers (lower(email))`, the table has no column holding `lower(email)`. So `ANALYZE` computes the expression over its sample rows and stores the result as a `pg_statistic` row. That row is keyed by the **index's OID** and the index column number ([analyze.c:413-467](../../../../raw/postgres-12/src/backend/commands/analyze.c#L413-L467), [analyze.c:1452-1454](../../../../raw/postgres-12/src/backend/commands/analyze.c#L1452-L1454)).
-- **Why it matters.** The planner finds that row when a query's `WHERE` clause contains the same expression. Without the row, it falls back to built-in defaults, or, when a matching unique index exists, to the assumption that every value is distinct ([selfuncs.c:4524-4697](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L4524-L4697), [selfuncs.c#get_variable_numdistinct](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L4997-L5117)). An expression index can therefore improve row estimates even when the plan never scans the index. Core PostgreSQL 12 has no other source of statistics for an expression written in a query, because `CREATE STATISTICS` accepts only plain column references ([statscmds.c:190-207](../../../../raw/postgres-12/src/backend/commands/statscmds.c#L190-L207)). Only an extension that installs a statistics hook can add one; see [Branches and exceptional cases](#branches-and-exceptional-cases).
+- **Why it matters.** The planner finds that row when a query's `WHERE` clause contains the same expression. Without the row, it falls back to built-in defaults, or, when a matching unique index exists, to the assumption that every value is distinct, so an equality with a constant matches one row ([selfuncs.c:4524-4697](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L4524-L4697), [selfuncs.c#var_eq_const](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L317-L327), [selfuncs.c#get_variable_numdistinct](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L4997-L5117)). An expression index can therefore improve row estimates even when the plan never scans the index. Core PostgreSQL 12 has no other source of statistics for an expression written in a query, because `CREATE STATISTICS` accepts only plain column references ([statscmds.c:190-207](../../../../raw/postgres-12/src/backend/commands/statscmds.c#L190-L207)). Only an extension that installs a statistics hook can add one; see [Branches and exceptional cases](#branches-and-exceptional-cases).
 
 The explanation comes from the pinned source. An isolated 12.2 server built from the pin then confirmed the main claims; see [Measured results](#measured-results) and the [Measurement Script](#measurement-script). A measurement shows what the built server did; the source citations explain why.
 
@@ -73,7 +73,7 @@ The values that matter:
 | index `pg_class.relpages` | index page count at the last update | `vac_update_relstats()` or `index_update_stats()` | stored | sizing a **partial** index only ([plancat.c:388-404](../../../../raw/postgres-12/src/backend/optimizer/util/plancat.c#L388-L404)) |
 | index `pg_class.reltuples` | estimated index entries, in a unit that depends on the last writer | same | stored | sizing a partial index only |
 | current index block count | real file length in blocks | `RelationGetNumberOfBlocks()` at plan time | live | `IndexOptInfo.pages` for every index ([plancat.c:396-404](../../../../raw/postgres-12/src/backend/optimizer/util/plancat.c#L396-L404)) |
-| `pg_statistic` row with `starelid` = index OID | distribution of one expression column's values | `ANALYZE` of the table | stored; stale once the data changes after `ANALYZE` | selectivity of a matching expression; B-tree correlation |
+| `pg_statistic` row with `starelid` = index OID | distribution of one expression column's values | `ANALYZE` of the table | stored; stale once the data changes after `ANALYZE` | selectivity of a matching expression; B-tree and BRIN correlation |
 | `pg_attribute.attstattarget` of the index column | how detailed that row should be | `ALTER INDEX ... SET STATISTICS`, else `-1` | stored | sample size and MCV/histogram length at the next `ANALYZE` |
 | B-tree `btm_fastlevel` | height of the tree | the B-tree metapage, cached in the relcache | stored; the planner reads the relcache copy, which the source deliberately does not refresh because "slightly-stale data is fine" ([nbtpage.c:575-583](../../../../raw/postgres-12/src/backend/access/nbtree/nbtpage.c#L575-L583)) | descent cost in `btcostestimate()` |
 | collector counters `numscans`, `tuples_returned`, `tuples_fetched`, `blocks_fetched`, `blocks_hit` | how the index was used | backends, through the collector | cumulative; never read by the core planner | monitoring only |
@@ -156,7 +156,7 @@ The planner uses these stored values for **partial indexes only**. For a non-par
 | `customers_email_lower_idx ON customers (lower(email))` | 1 `lower` | Yes, `starelid` = index OID, `staattnum` = 1 | — |
 | `orders_region_total_idx ON orders (region_id, (net_amount + tax_amount))` | 1 `region_id` | No | `orders.region_id` table statistics |
 | same | 2 `expr` | Yes, `staattnum` = 2 | — |
-| `... INCLUDE (...)` column that is a plain column | included column | No: an included column is never an expression | table statistics |
+| `... INCLUDE (...)` column that is a plain column | included column | No: an included column is never an expression, because `CREATE INDEX` rejects one with "expressions are not supported in included columns" ([indexcmds.c:1616-1619](../../../../raw/postgres-12/src/backend/commands/indexcmds.c#L1616-L1619)) | table statistics |
 
 The index column names come from the parser: a function call is named after the function (`lower`), and an expression it cannot name becomes `expr`, with a digit added when names collide ([parse_utilcmd.c:2645-2650](../../../../raw/postgres-12/src/backend/parser/parse_utilcmd.c#L2645-L2650), [parse_target.c#FigureIndexColname](../../../../raw/postgres-12/src/backend/parser/parse_target.c#L1664-L1678), [indexcmds.c#ChooseIndexColumnNames](../../../../raw/postgres-12/src/backend/commands/indexcmds.c#L2279-L2324)). Those names appear as `pg_stats.attname`.
 
@@ -218,8 +218,12 @@ operand of a clause
               ├─ get_index_stats_hook set and it takes over ─> hook's tuple      [selfuncs.c:4584-4596]
               ├─ partial index ─> no stats from it (uniqueness only)             [selfuncs.c:4575-4583]
               └─ non-partial ─> STATRELATTINH(index OID, column, false)          [selfuncs.c:4597-4603]
-                    row found ─> acl_ok = SELECT on the whole table and no       [selfuncs.c:4605-4679]
-                                 security quals (RLS / security barrier)
+                    row found ─> acl_ok = SELECT on the whole table, checked     [selfuncs.c:4605-4633]
+                                 for checkAsUser (view owner) or the current
+                                 user, and no security quals (RLS / barrier)
+                                 failed on an inheritance child or partition?
+                                   ─> repeat the check on the parent the     [selfuncs.c:4635-4678]
+                                      query names
                     no row    ─> acl_ok = true (nothing to protect)              [selfuncs.c:4681-4685]
 ```
 
@@ -230,7 +234,7 @@ The steps, in causal order:
 1. **The match is structural.** The planner compares expression trees with `equal()`. Both sides are normalized first: the relcache runs index expressions through `eval_const_expressions()` ([relcache.c#RelationGetIndexExpressions](../../../../raw/postgres-12/src/backend/utils/cache/relcache.c#L4610-L4656)), and `get_relation_info()` renumbers their table references to the query's range-table index ([plancat.c:366-375](../../../../raw/postgres-12/src/backend/optimizer/util/plancat.c#L366-L375)). A query must therefore write the same expression as the index definition, for example `lower(email)` and not `lower(email || '')`, or no match happens.
 2. **The first matching column with a row wins.** The loop stops as soon as it has a statistics tuple ([selfuncs.c:4687-4694](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L4687-L4694)).
 3. **A partial index supplies no distribution.** The source comment gives the reason: a partial index's statistics "probably don't reflect whole-relation statistics". The only information taken from a matching partial index is uniqueness ([selfuncs.c:4575-4583](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L4575-L4583)).
-4. **The privilege check differs from `pg_stats`.** The planner asks whether the querying user has `SELECT` on the **table** and whether the table has no security quals. It does not ask about the index ([selfuncs.c:4605-4637](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L4605-L4637)). When `acl_ok` is false, `statistic_proc_security_check()` lets only a [leakproof](../../../glossary.md#leakproof-function) operator function read the slot values ([selfuncs.c#statistic_proc_security_check](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L4968-L4983)). The regression test `privileges.sql` covers this: a user without table-wide `SELECT` does not get the expression index's statistics ([privileges.sql:192-202](../../../../raw/postgres-12/src/test/regress/sql/privileges.sql#L192-L202)).
+4. **The privilege check differs from `pg_stats`.** The planner asks whether a role has `SELECT` on the **table** and whether the table has no security quals. It does not ask about the index. The role is the range-table entry's `checkAsUser` when it is set, which is the view owner when the table is reached through a view, and otherwise the current user ([selfuncs.c:4605-4633](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L4605-L4633)). If the check fails on an inheritance child or a partition, the planner repeats it on the parent table that the query names, so `SELECT` on that parent is enough ([selfuncs.c:4635-4678](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L4635-L4678)). When `acl_ok` is false, `statistic_proc_security_check()` lets only a [leakproof](../../../glossary.md#leakproof-function) operator function read the slot values ([selfuncs.c#statistic_proc_security_check](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L4968-L4983)). The regression test `privileges.sql` covers this: a user without table-wide `SELECT` does not get the expression index's statistics ([privileges.sql:192-202](../../../../raw/postgres-12/src/test/regress/sql/privileges.sql#L192-L202)).
 
 The planner also reads expression-index statistics in three more places:
 
@@ -251,13 +255,14 @@ selectivity    = 1 / 200            = 0.005
 estimated rows = 0.005 * 1,000,000  = 5,000
 ```
 
-**Case B: a unique expression index.** A unique index on `lower(email)` with one key column sets `isunique`, even with no `pg_statistic` row. `get_variable_numdistinct()` then sets `stadistinct = -1 * (1 - stanullfrac)`. With no row, `stanullfrac` is 0, so the result is −1, which means "every row distinct" ([selfuncs.c:4565-4573](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L4565-L4573), [selfuncs.c:5072-5078](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L5072-L5078), [selfuncs.c:5094-5104](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L5094-L5104)).
+**Case B: a unique expression index.** A unique index on `lower(email)` with one key column sets `isunique`, even with no `pg_statistic` row ([selfuncs.c:4565-4573](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L4565-L4573)). For an equality with a constant, `var_eq_const()` tests `isunique` first. When it is set and the table estimate is at least 1, the function returns `1 / rel->tuples` at once: it assumes exactly one matching row and never consults `get_variable_numdistinct()` or any statistics row ([selfuncs.c:317-327](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L317-L327)).
 
 ```text
-distinct values = 1 * 1,000,000    = 1,000,000
-selectivity     = 1 / 1,000,000
+selectivity     = 1 / rel->tuples = 1 / 1,000,000
 estimated rows  = 1
 ```
+
+Other estimators that do go through `get_variable_numdistinct()` reach the same conclusion by a different route: that function replaces `stadistinct` with `-1 * (1 - stanullfrac)`, meaning "every non-null row distinct" ([selfuncs.c:5070-5078](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L5070-L5078)).
 
 **Case C: a non-unique, analyzed expression index.** Now the estimate comes from the index's own MCV list, null fraction and `n_distinct`. The estimator code is the same that serves a table column; the only difference is where the tuple came from ([selfuncs.c:302-415](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L302-L415)).
 
@@ -271,9 +276,18 @@ Some access methods keep their own figures in the index's [metapage](../../../gl
 |---|---|---|---|
 | [B-tree](../../../glossary.md#b-tree) | `btm_fastlevel` | level of the fast root, which is the effective tree height | `_bt_getrootheight()` caches it in the relcache and returns it to `get_relation_info()` as `tree_height`. `btcostestimate()` charges `(tree_height + 1) * 50 * cpu_operator_cost` per descent ([nbtpage.c#_bt_getrootheight](../../../../raw/postgres-12/src/backend/access/nbtree/nbtpage.c#L575-L626), [plancat.c:409-418](../../../../raw/postgres-12/src/backend/optimizer/util/plancat.c#L409-L418), [selfuncs.c:6114](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L6114)) |
 | B-tree | `btm_last_cleanup_num_heap_tuples` | heap tuple count at the last cleanup scan | `_bt_vacuum_needs_cleanup()`. It decides whether a `VACUUM` that deleted nothing still scans the index; see the next paragraph ([nbtree.h#BTMetaPageData](../../../../raw/postgres-12/src/include/access/nbtree.h#L97-L110), [nbtree.c#_bt_vacuum_needs_cleanup](../../../../raw/postgres-12/src/backend/access/nbtree/nbtree.c#L788-L845)) |
-| [GIN](../../../glossary.md#gin) | `nTotalPages`, `nEntryPages`, `nDataPages`, `nEntries` | page and key counts "accurate as of last VACUUM" | written at build and by `ginvacuumcleanup()`; read by `gincostestimate()`, which scales them to the current size ([ginblock.h:76-82](../../../../raw/postgres-12/src/include/access/ginblock.h#L76-L82), [gininsert.c:406](../../../../raw/postgres-12/src/backend/access/gin/gininsert.c#L406), [ginvacuum.c:779-781](../../../../raw/postgres-12/src/backend/access/gin/ginvacuum.c#L779-L781), [selfuncs.c:6699-6740](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L6699-L6740)) |
+| [GIN](../../../glossary.md#gin) | `nTotalPages`, `nEntryPages`, `nDataPages`, `nEntries` | page and key counts "accurate as of last VACUUM" | written at build and by `ginvacuumcleanup()`; read by `gincostestimate()`. It scales them to the current size only when they look sane: the index has pages, the stored `nTotalPages` is no larger than the current size and more than a quarter of it (at most 4× growth), and the entry counts are non-zero. Otherwise it ignores them and invents counts from the current page count ([selfuncs.c:6716-6750](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L6716-L6750), [selfuncs.c:6751-6770](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L6751-L6770), [ginblock.h:76-82](../../../../raw/postgres-12/src/include/access/ginblock.h#L76-L82), [gininsert.c:406](../../../../raw/postgres-12/src/backend/access/gin/gininsert.c#L406), [ginvacuum.c:779-781](../../../../raw/postgres-12/src/backend/access/gin/ginvacuum.c#L779-L781), [selfuncs.c:6699-6740](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L6699-L6740)) |
 
-The cleanup decision matters for family 1. By default, a B-tree runs a cleanup scan only when the heap has grown by at least `vacuum_cleanup_index_scale_factor` since the last cleanup. That setting's boot value is 0.1, and an index can override it with a storage parameter of the same name ([guc.c:3424-3431](../../../../raw/postgres-12/src/backend/utils/misc/guc.c#L3424-L3431), [nbtree.c:830-841](../../../../raw/postgres-12/src/backend/access/nbtree/nbtree.c#L830-L841)). When no scan runs, `btvacuumcleanup()` returns NULL, and `VACUUM` leaves the index's `relpages` and `reltuples` unchanged ([nbtree.c:913-919](../../../../raw/postgres-12/src/backend/access/nbtree/nbtree.c#L913-L919), [vacuumlazy.c:1798-1801](../../../../raw/postgres-12/src/backend/access/heap/vacuumlazy.c#L1798-L1801)).
+The cleanup decision matters for family 1. It applies when `VACUUM` removed no index entries from the B-tree, so `btbulkdelete()` was not called. `_bt_vacuum_needs_cleanup()` then asks for a cleanup scan in any of these cases ([nbtree.c:788-845](../../../../raw/postgres-12/src/backend/access/nbtree/nbtree.c#L788-L845)):
+
+| Condition | Source |
+|---|---|
+| The metapage predates `BTREE_NOVAC_VERSION`, so it has no cleanup fields yet | [nbtree.c:799-806](../../../../raw/postgres-12/src/backend/access/nbtree/nbtree.c#L799-L806) |
+| The oldest deleted page's `btm_oldest_btpo_xact` precedes `RecentGlobalXmin`, so at least one deleted page can be recycled | [nbtree.c:807-816](../../../../raw/postgres-12/src/backend/access/nbtree/nbtree.c#L807-L816) |
+| The cleanup scale factor is 0 or less, or no earlier heap count was recorded | [nbtree.c:837-838](../../../../raw/postgres-12/src/backend/access/nbtree/nbtree.c#L837-L838) |
+| The heap tuple count has grown by at least that fraction since the last cleanup | [nbtree.c:839-841](../../../../raw/postgres-12/src/backend/access/nbtree/nbtree.c#L839-L841) |
+
+The scale factor is `vacuum_cleanup_index_scale_factor`, whose boot value is 0.1; an index can override it with a storage parameter of the same name ([guc.c:3424-3431](../../../../raw/postgres-12/src/backend/utils/misc/guc.c#L3424-L3431), [nbtree.c:830-835](../../../../raw/postgres-12/src/backend/access/nbtree/nbtree.c#L830-L835)). When none of the conditions holds, no scan runs, `btvacuumcleanup()` returns NULL, and `VACUUM` leaves the index's `relpages` and `reltuples` unchanged ([nbtree.c:913-919](../../../../raw/postgres-12/src/backend/access/nbtree/nbtree.c#L913-L919), [vacuumlazy.c:1798-1801](../../../../raw/postgres-12/src/backend/access/heap/vacuumlazy.c#L1798-L1801)).
 
 ### Family 4: cumulative usage counters
 
@@ -284,7 +298,7 @@ Each index has its own entry in the [statistics collector](../../common-concepts
 | `pg_stat_all_indexes.idx_scan` | `numscans` | the access method when a scan starts: B-tree, hash, GiST, GIN and BRIN ([nbtsearch.c:768](../../../../raw/postgres-12/src/backend/access/nbtree/nbtsearch.c#L768), [hashsearch.c:304](../../../../raw/postgres-12/src/backend/access/hash/hashsearch.c#L304), [gistget.c:629](../../../../raw/postgres-12/src/backend/access/gist/gistget.c#L629), [gistget.c:754](../../../../raw/postgres-12/src/backend/access/gist/gistget.c#L754), [ginscan.c:409](../../../../raw/postgres-12/src/backend/access/gin/ginscan.c#L409), [brin.c:388](../../../../raw/postgres-12/src/backend/access/brin/brin.c#L388)) |
 | `idx_tup_read` | `tuples_returned` | `index_getnext_tid()`, once per returned TID, and `index_getbitmap()`, by the bitmap's TID count ([indexam.c:541](../../../../raw/postgres-12/src/backend/access/index/indexam.c#L541), [indexam.c:667](../../../../raw/postgres-12/src/backend/access/index/indexam.c#L667)) |
 | `idx_tup_fetch` | `tuples_fetched` | `index_fetch_heap()`, when the heap tuple it fetches is visible ([indexam.c:569-576](../../../../raw/postgres-12/src/backend/access/index/indexam.c#L569-L576)) |
-| `pg_statio_all_indexes.idx_blks_hit` and `idx_blks_read` | `blocks_hit`, and `blocks_fetched` − `blocks_hit` | `ReadBuffer_common()` for every block request on the index ([bufmgr.c:664-668](../../../../raw/postgres-12/src/backend/storage/buffer/bufmgr.c#L664-L668)) |
+| `pg_statio_all_indexes.idx_blks_hit` and `idx_blks_read` | `blocks_hit`, and `blocks_fetched` − `blocks_hit` | `ReadBufferExtended()`, around its call to `ReadBuffer_common()`, for every block request on the index ([bufmgr.c:664-668](../../../../raw/postgres-12/src/backend/storage/buffer/bufmgr.c#L664-L668)) |
 
 Keyed citations: [macros](../../../../raw/postgres-12/src/include/pgstat.h#L1369-L1393), [view definitions](../../../../raw/postgres-12/src/backend/catalog/system_views.sql#L658-L698), [reader functions](../../../../raw/postgres-12/src/backend/utils/adt/pgstatfuncs.c#L40-L230), [monitoring.sgml#pg-stat-all-indexes-view](../../../../raw/postgres-12/doc/src/sgml/monitoring.sgml#L2884-L2939).
 
@@ -301,7 +315,7 @@ Being an expression index changes nothing here. The counters are keyed by the in
 
 ### Measured results
 
-The [Measurement Script](#measurement-script) built 12.2 from the pin and ran these checks on 2026-12-18. The fixtures are generated by the script:
+The [Measurement Script](#measurement-script) built 12.2 from the pin and ran these checks on 2026-12-18; the current script text was re-run the same day after a review. The fixtures are generated by the script:
 
 - `customers` has 1,000,000 rows and 50,000 distinct mixed-case `email` values, so `lower(email)` has 50,000 values of 20 rows each.
 - `loyalty_accounts` has 1,000,000 distinct `member_email` values.
@@ -318,7 +332,7 @@ Autovacuum was off, so no automatic `ANALYZE` ran between readings; see [Non-def
 | B1, B2. After `CREATE INDEX customers_email_lower_idx`: `relpages reltuples`; statistics rows | `6058 1e+06`; 0 | The build writes `pg_class` but no `pg_statistic` row |
 | B3. Same estimate, index built but not analyzed | 5000 | The match finds no row, so the default stays |
 | C1. Rows after `ANALYZE customers (email)` | 0 | A column list skips index expressions |
-| D1, D2. Rows after `ANALYZE customers`; `staattnum stainherit stanullfrac stadistinct` | 1; `1 false 0 50077` | Keyed by the index OID and column 1; `stainherit` false |
+| D1, D2. Rows after `ANALYZE customers`; `staattnum stainherit stanullfrac stadistinct` | 1; `1 false 0 49525` | Keyed by the index OID and column 1; `stainherit` false |
 | D3. `pg_stats` row | `tablename` = `customers_email_lower_idx`, `attname` = `lower`, histogram present | `tablename` holds the index name; column named after the function |
 | D6, D7. Estimate after `ANALYZE`; actual rows | 20; 20 | The planner now uses the index's statistics |
 | E1, E2, E3. `loyalty_accounts`: estimate without an index; statistics rows after `CREATE UNIQUE INDEX ... (lower(member_email))`; estimate then | 5000; 0; 1 | Worked example case B: uniqueness alone gives 1 row, with no statistics row |
@@ -332,10 +346,10 @@ Autovacuum was off, so no automatic `ANALYZE` ran between readings; see [Non-def
 | `GRANT SELECT ON customers_email_lower_idx TO clerk` | `ERROR: "customers_email_lower_idx" is an index` | An index cannot be granted privileges |
 | `ALTER INDEX customers_email_idx ALTER COLUMN 1 SET STATISTICS 500` | `ERROR: cannot alter statistics on non-expression column "email"` | `SET STATISTICS` works only on expression columns |
 | B1. `attstattarget` after `SET STATISTICS 500` on the expression column | 500 | Stored on the index's `pg_attribute` row |
-| B2, B3. `pg_stats.n_distinct` with `SET (n_distinct = 1234)`; after `RESET` and `ANALYZE` | 1234; 50030 | The undocumented `n_distinct` option works on an index column |
+| B2, B3. `pg_stats.n_distinct` with `SET (n_distinct = 1234)`; after `RESET` and `ANALYZE` | 1234; 49973 | The undocumented `n_distinct` option works on an index column |
 | `ANALYZE customers_email_lower_idx` | `WARNING: skipping ... cannot analyze non-tables or special system tables` | An index cannot be analyzed directly |
 
-B2 also prints the MCV list length (11 in the latest full run, 10 in the re-run). The script has no default-target leg to compare it with, so the page draws no conclusion from it.
+B2 also prints the MCV list length (19 in both runs of the current script; 11 and 10 in the two runs of the earlier script text). The script has no default-target leg to compare it with, so the page draws no conclusion from it.
 
 **REINDEX (stage `s3`)**
 
@@ -358,7 +372,7 @@ The six scans in row A are the five `enable_seqscan=off` queries of `s3`, plus t
 
 `customers_pkey` read `idx_scan=0` before, and `idx_scan=1 idx_tup_read=1 idx_tup_fetch=1` after, a plain `EXPLAIN` of `customer_id > 999990` that was never executed. That is the planner's end-point probe. `idx_tup_fetch` also rose because the probe fetches the heap tuple whenever the visibility map does not mark its page all-visible. `customers` was never vacuumed, so no page was marked ([selfuncs.c:5500-5517](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L5500-L5517)).
 
-**Repeatability.** A re-run of every non-build stage repeated each reading exactly, except the values that come from the random `ANALYZE` sample. The `n_distinct` estimates in D2, D3 and B3 moved from 50,077 and 50,030 to 50,210 and 50,015, and the B2 MCV length from 11 to 10. The D6 estimate stayed 20.
+**Repeatability.** A re-run of every non-build stage repeated each reading exactly, except the `n_distinct` estimates, which come from the random `ANALYZE` sample. D2 and D3 moved from 49,525 to 50,380, and B3 from 49,973 to 49,912. The D6 estimate stayed 20, and the B2 MCV length stayed 19. The earlier script text, run twice before the review, gave the same non-sample readings.
 
 ### Branches and exceptional cases
 
@@ -374,7 +388,7 @@ The six scans in row A are the five `enable_seqscan=off` queries of `s3`, plus t
 | `attstattarget = 0` on the expression column | Column skipped ([analyze.c:891-893](../../../../raw/postgres-12/src/backend/commands/analyze.c#L891-L893)) | No row computed for it |
 | Expression type has no `=` or `<` operator | `std_typanalyze()` falls back to distinct-only or trivial statistics ([analyze.c:1677-1716](../../../../raw/postgres-12/src/backend/commands/analyze.c#L1677-L1716)) | Fewer slots (no histogram or correlation) |
 | A `get_index_stats_hook` is loaded (default: none, [selfuncs.c:148](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L148)) | Hook may supply its own tuple, including for partial indexes ([selfuncs.c:4584-4596](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L4584-L4596)) | Behavior depends on the extension |
-| User lacks `SELECT` on the table, or RLS / security-barrier quals apply | `acl_ok` false ([selfuncs.c:4630-4633](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L4630-L4633)) | Only leakproof operators see slot values |
+| The checked role (`checkAsUser`, else the current user) lacks `SELECT` on the table, and, for an inheritance child or partition, also on the parent the query names; or RLS / security-barrier quals apply | `acl_ok` false ([selfuncs.c:4619-4633](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L4619-L4633), [selfuncs.c:4651-4677](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L4651-L4677)) | Only leakproof operators see slot values |
 | Same expression in two indexes | The first matching index whose row exists wins ([selfuncs.c:4687-4694](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L4687-L4694)); the source notes a FIXME about opfamilies ([selfuncs.c:4537-4539](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L4537-L4539)) | Estimates come from one index's row |
 
 ### Lifecycle events
@@ -388,7 +402,7 @@ The six scans in row A are the five `enable_seqscan=off` queries of `s3`, plus t
 | `REINDEX INDEX` (plain) | rows keyed by index OID | same OID, new relfilenode ([index.c:3526-3530](../../../../raw/postgres-12/src/backend/catalog/index.c#L3526-L3530)); size values rewritten by `index_build()` | Expression rows and target survive |
 | `REINDEX INDEX CONCURRENTLY` | rows keyed by the old OID | new index with a new OID. The swap copies the collector counters when the old index has a collector entry ([index.c:1682-1705](../../../../raw/postgres-12/src/backend/catalog/index.c#L1682-L1705)), but dropping the old index deletes its `pg_statistic` rows ([indexcmds.c:3310-3328](../../../../raw/postgres-12/src/backend/commands/indexcmds.c#L3310-L3328), [dependency.c:1352](../../../../raw/postgres-12/src/backend/catalog/dependency.c#L1352), [index.c:2230-2236](../../../../raw/postgres-12/src/backend/catalog/index.c#L2230-L2236)), and the new columns start with `attstattarget = -1` ([index.c:310](../../../../raw/postgres-12/src/backend/catalog/index.c#L310)) | At this pin, the expression statistics and any custom target are lost until the next `ANALYZE` and `SET STATISTICS`; usage counters are kept |
 | `DROP INDEX` | rows exist | `RemoveStatistics(index, 0)` when the index has expressions ([index.c:2230-2236](../../../../raw/postgres-12/src/backend/catalog/index.c#L2230-L2236)) | Expression falls back to defaults |
-| `pg_stat_reset()` or `pg_stat_reset_single_table_counters(index)` | counters | counters gone ([pgstatfuncs.c:1894](../../../../raw/postgres-12/src/backend/utils/adt/pgstatfuncs.c#L1894)) | Monitoring only; the planner is unaffected |
+| `pg_stat_reset()` or `pg_stat_reset_single_table_counters(index)` | counters | counters gone ([pgstatfuncs.c#pg_stat_reset](../../../../raw/postgres-12/src/backend/utils/adt/pgstatfuncs.c#L1872-L1879), [pgstatfuncs.c#pg_stat_reset_single_table_counters](../../../../raw/postgres-12/src/backend/utils/adt/pgstatfuncs.c#L1892-L1901)) | Monitoring only; the planner is unaffected |
 
 ### Inspecting and tuning the statistics
 
@@ -434,7 +448,7 @@ Notes:
 
 ### Final causal summary
 
-An index starts with build-time size values in `pg_class` and no value statistics. When the table is analyzed without a column list, `ANALYZE` evaluates each **expression** column of each index over the sampled heap rows (only the predicate-passing rows for a partial index). It stores the result in `pg_statistic` under the index's OID, and also refreshes the index's size values. Plain index columns never get a row, because the table column already has one. At planning time, an expression in a `WHERE` clause that is `equal()` to the expression of a non-partial index picks up that row, so its selectivity comes from real data instead of the 1/200 default. A B-tree whose first column is an expression also takes its correlation from the row, even when the index is partial. The index's `reltuples` matters only for partial indexes. The B-tree tree height and the GIN page counts come from the metapage. The scan and block counters in `pg_stat_all_indexes` and `pg_statio_all_indexes` describe usage only, and the planner never reads them. A fresh `CREATE INDEX`, a `REINDEX CONCURRENTLY` at this pin, or a `DROP INDEX` leaves the expression without statistics until the next `ANALYZE` of the table.
+An index starts with build-time size values in `pg_class` and no value statistics. When the table is analyzed without a column list, `ANALYZE` evaluates each **expression** column of each index over the sampled heap rows (only the predicate-passing rows for a partial index). It stores the result in `pg_statistic` under the index's OID, and also refreshes the index's size values. Plain index columns never get a row, because the table column already has one. At planning time, an expression in a `WHERE` clause that is `equal()` to the expression of a non-partial index picks up that row, so its selectivity comes from real data instead of the 1/200 default. A B-tree whose first column is an expression, and a BRIN index with a clause on an expression column, also take their correlation from the row, even when the index is partial. The index's `reltuples` matters only for partial indexes. The B-tree tree height and the GIN page counts come from the metapage. The scan and block counters in `pg_stat_all_indexes` and `pg_statio_all_indexes` describe usage only, and the planner never reads them. A fresh `CREATE INDEX`, a `REINDEX CONCURRENTLY` at this pin, or a `DROP INDEX` leaves the expression without statistics until the next `ANALYZE` of the table.
 
 ## Measurement Script
 
@@ -446,9 +460,9 @@ An index starts with build-time size values in `pg_class` and no value statistic
 | Invocation | Save the script below as `.wiki-runtime/tmp/ixst.sh`, then run `bash .wiki-runtime/tmp/ixst.sh [stage ...]` from the root of this wiki repository. With no stage it runs the default order. |
 | Stages | Default order `build cluster s1 s2 s3 s4 stop`. `build` configures, builds and installs the pinned checkout out of tree, plus `contrib/bloom`; it is skipped when the install records the pin. `cluster` runs `initdb` (no data checksums), starts the server with autovacuum off, and creates database `shop` and roles `app_owner` and `clerk`. `s1` creates and loads `customers` and `loyalty_accounts` as `app_owner` and reads statistics rows, `pg_class` values and estimates around `CREATE INDEX` and `ANALYZE`. `s2` grants `clerk` `SELECT` on `customers`, reads `pg_stats` as three roles, and tries `GRANT` on an index, `SET STATISTICS` on both index kinds, `n_distinct` and `ANALYZE` of an index. `s3` scans the expression index and compares plain and concurrent `REINDEX`. `s4` creates `store_locations` (SP-GiST) and `shipments` (bloom), scans them, and probes `customers_pkey` with `EXPLAIN`. `stop` stops the server, runs the teardown checks and writes `summary.txt`. `clean`, not in the default order, stops the server, runs the checks and deletes the sandbox. `s2`, `s3` and `s4` continue from `s1`'s tables, so re-run from `cluster` or `s1` onward. |
 | Environment | `WIKI_ROOT` (`$PWD`), `SRC` (`$WIKI_ROOT/raw/postgres-12`), `SANDBOX` (`$WIKI_ROOT/.wiki-runtime/tmp/ixst`, which must lie under `.wiki-runtime/tmp`), `PORT` (`55473`), `JOBS` (`8`). The script clears `PGSERVICE`, `PGSERVICEFILE`, `PGHOSTADDR`, `PGOPTIONS`, `PGTZ`, `PGDATESTYLE` and `PGCLIENTENCODING`, and exports `PGHOST`, `PGPORT`, `PGUSER=postgres`, `PGDATABASE=shop` and `PGAPPNAME=wiki_ixst`. |
-| Prerequisites | `bash`, `git`, a C compiler that accepts `-std=gnu99`, `make`, `flex`, `bison`, `perl`, and the POSIX `ps`, `grep`, `head`, `cut`, `tr`, `sleep` and `kill -0`. No readline or zlib headers are needed, because the build disables both. About 950 MB of disk. The pinned checkout must be at the pin with no changed tracked files. |
+| Prerequisites | `bash`, `git`, a C compiler that accepts `-std=gnu99`, `make`, `flex`, `bison`, `perl`, and the POSIX `ps`, `grep`, `sed`, `head`, `tr`, `sleep`, `date`, `uname`, `ls` and `kill -0`. No readline or zlib headers are needed, because the build disables both. About 950 MB of disk. The pinned checkout must be at the pin with no changed tracked files. |
 | Output | `$SANDBOX/out/summary.txt`, read first: the pin, `JOBS`, platform facts, then every stage's statements and readings. Per-stage files `s1.txt` to `s4.txt`, `server.log` and the build logs sit beside it. |
-| Runtime | About 51 seconds from an empty sandbox on the last-run host with `JOBS=16`, most of it the build. A re-run of `cluster s1 s2 s3 s4 stop` with the build present takes about 13 seconds. |
+| Runtime | About 50 seconds from an empty sandbox on the last-run host with `JOBS=16`, most of it the build. A re-run of `cluster s1 s2 s3 s4 stop` with the build present takes about 14 seconds. |
 | Cleanup | `bash .wiki-runtime/tmp/ixst.sh clean` stops the server and deletes `$SANDBOX`, refusing a directory without the script's `.ixst-sandbox` mark; then delete `.wiki-runtime/tmp/ixst.sh`. Every invocation also stops the server on exit and runs the POSIX teardown checks: no `postmaster.pid`, no postgres process in a `ps -A -o pid= -o args=` listing that names the data directory (any other match, such as a shell, is printed for a hand check), `kill -0` failing for the remembered postmaster PID, no `.s.PGSQL.55473` socket or lock file, and `pg_isready` returning 2. The server never listens on TCP, so no `127.0.0.1` check is needed. |
 
 To extract the script from this page without retyping it, run this from the repository root. It builds the Markdown fence at run time:
@@ -463,12 +477,12 @@ sed -n '/^### The script/,$p' wiki/v12/questions/query-planning/index-statistics
 
 | Item | Value |
 |---|---|
-| Date | 2026-12-18. A full run from an empty sandbox ran from 16:09:29Z to 16:10:20Z (51 seconds) with `JOBS=16`, then a re-run of `cluster s1 s2 s3 s4 stop` from 16:10:40Z to 16:10:53Z (13 seconds). Both exited 0. |
-| Script | The text filed on this page, MD5 `1e14372e29f6bdcf5b1012620531fd9f` as extracted with the command above. Both runs used this text. |
+| Date | 2026-12-18. A full run from an empty sandbox ran from 16:21:40Z to 16:22:30Z (50 seconds) with `JOBS=16`, then a re-run of `cluster s1 s2 s3 s4 stop` from 16:22:36Z to 16:22:50Z (14 seconds). Both exited 0. Earlier runs the same day (16:09Z) used the script text before the review fixes. |
+| Script | The text filed on this page, MD5 `988d02a58c544272d86bc22f0257bc37` as extracted with the command above. Both runs used this text. The previous text (MD5 `1e14372e29f6bdcf5b1012620531fd9f`) differed only in `est()` (it used the non-POSIX `grep -o`), in comments, and in `-v ON_ERROR_STOP=1` on the three expected-failure probes; no fixture or statement was renamed. |
 | Server | PostgreSQL 12.2 built from pin `45b88269a353ad93744772791feb6d01bc7e1e42` with `--without-readline --without-zlib CFLAGS="-O2 -std=gnu99"`, plus `contrib/bloom`, compiled by gcc 15.2.0 (Ubuntu 15.2.0-16ubuntu1). |
 | Platform | Linux 6.18.58.1-microsoft-standard-WSL2, x86_64. `pg_controldata`: block size 8192, maximum data alignment 8, data page checksum version 0. |
 | Disk | 937,024 kB for the sandbox at the end of the runs, mostly the build tree. |
-| Sample-dependent values | `n_distinct` in D2, D3 and B3 and the MCV length in B2 come from `ANALYZE`'s random sample and differed between the two runs; see [Measured results](#measured-results). OIDs 16396 and 16407 depend on the order of object creation in a fresh cluster. |
+| Sample-dependent values | `n_distinct` in D2, D3 and B3 and the MCV length in B2 come from `ANALYZE`'s random sample; `n_distinct` differed between the two runs; see [Measured results](#measured-results). OIDs 16396 and 16407 depend on the order of object creation in a fresh cluster. |
 | Teardown | Both invocations' `stop` stage and exit trap found no `postmaster.pid`, no postgres process naming the data directory, no surviving postmaster PID, no socket or lock file, and `pg_isready` status 2. The `clean` stage then deleted the sandbox, and the script and run logs were deleted. |
 
 ### Non-default settings in the measurement
@@ -477,7 +491,7 @@ sed -n '/^### The script/,$p' wiki/v12/questions/query-planning/index-statistics
 |---|---|---|---|---|---|
 | `port`, `unix_socket_directories`, `listen_addresses` | `55473`, `$SANDBOX/sock`, empty, on the `pg_ctl` command line | 5432, the configure-time socket directory, `localhost` | `postmaster`: set at server start ([guc.c:2177](../../../../raw/postgres-12/src/backend/utils/misc/guc.c#L2177), [guc.c:3936](../../../../raw/postgres-12/src/backend/utils/misc/guc.c#L3936), [guc.c:3951](../../../../raw/postgres-12/src/backend/utils/misc/guc.c#L3951)) | Isolate the cluster | None |
 | `autovacuum` | `off`, on the command line | `on` | `sighup`: reload ([guc.c#autovacuum](../../../../raw/postgres-12/src/backend/utils/misc/guc.c#L1426-L1433)) | With it on, a worker could analyze `customers` after the 1,000,000-row load, once its change count passed the analyze threshold ([autovacuum.c:3060-3080](../../../../raw/postgres-12/src/backend/postmaster/autovacuum.c#L3060-L3080)). That would create the expression-index row between readings | B2, B3, C1: with the default, a worker's `ANALYZE` could already have written the row, and the estimate could read about 20 instead of 5000. D1 to D7 and everything later do not depend on it |
-| `enable_seqscan` | `off`, through `PGOPTIONS`, only in the sessions that run the `s3` and `s4` scans (`scan` helper) | `on` ([guc.c#enable_seqscan](../../../../raw/postgres-12/src/backend/utils/misc/guc.c#L884-L892)) | `user`: session | `cost_seqscan()` adds `disable_cost` to a sequential scan ([costsize.c:231-232](../../../../raw/postgres-12/src/backend/optimizer/path/costsize.c#L231-L232)), so on these small tables the planner picks the index whose counters are read | The counters in `s3` rows A to C and `s4` A1 to A3. With the default, the planner might choose a sequential scan and the counters would not move. Every row estimate uses default settings |
+| `enable_seqscan` | `off`, through `PGOPTIONS`, only in the sessions that run the `s3` and `s4` scans (`scan` helper) | `on` ([guc.c#enable_seqscan](../../../../raw/postgres-12/src/backend/utils/misc/guc.c#L884-L892)) | `user`: session | `cost_seqscan()` adds `disable_cost` to a sequential scan ([costsize.c:231-232](../../../../raw/postgres-12/src/backend/optimizer/path/costsize.c#L231-L232)), so the planner takes an index path whatever a sequential scan would cost on the 100,000-row `s4` tables or the 1,000,000-row `customers`, and the counters read are those of that index | The counters in `s3` rows A to C and `s4` A1 to A3. With the default, the planner might choose a sequential scan and the counters would not move. Every row estimate uses default settings |
 | `statement_timeout`, `lock_timeout` | `5min` and `10s` through `PGOPTIONS` | `0`, no limit | `user`: session ([guc.c:2378](../../../../raw/postgres-12/src/backend/utils/misc/guc.c#L2378), [guc.c:2389](../../../../raw/postgres-12/src/backend/utils/misc/guc.c#L2389)) | Stop a stuck statement | None |
 | `SET STATISTICS 500` on `customers_email_lower_idx` column 1 | from `s2` on | `-1`, meaning `default_statistics_target` 100 ([index.c:310](../../../../raw/postgres-12/src/backend/catalog/index.c#L310)) | index column property | It is the target being measured, and `s3` checks whether it survives `REINDEX` | B1, B2, B3, `s3` A to C. B3 is analyzed with target 500; with the default, the sample would be 30,000 rows instead of 150,000 ([analyze.c:1700](../../../../raw/postgres-12/src/backend/commands/analyze.c#L1700)) |
 | `n_distinct = 1234` on that column | B2 only, then reset | unset ([analyze.c:830-851](../../../../raw/postgres-12/src/backend/commands/analyze.c#L830-L851)) | index column option | It is the override being measured | B2 |
@@ -497,7 +511,8 @@ sed -n '/^### The script/,$p' wiki/v12/questions/query-planning/index-statistics
 #   build    configure, build and install the pinned checkout out of tree,
 #            plus contrib/bloom; skipped when the install records the pin
 #   cluster  initdb, start an isolated server with autovacuum off, create
-#            database shop and the non-owner role clerk
+#            database shop, the fixture owner app_owner and the non-owner
+#            role clerk
 #   s1       expression statistics: when pg_statistic rows appear, their key,
 #            the planner's row estimate without and with them, the
 #            unique-index shortcut, and the index pg_class values
@@ -559,7 +574,7 @@ scan() { printf '\n[enable_seqscan=off] %s\n' "$2" >> "$OUT/$1.txt"
 line() { printf '%-64s %s\n' "$2" "$(q "$3" | tr '\n' ' ')" >> "$OUT/$1.txt"; }
 # est <sql>: the planner's row estimate on the top plan node (EXPLAIN only,
 # default settings).
-est() { q "EXPLAIN $1" | head -n 1 | grep -o 'rows=[0-9]*' | head -n 1 | cut -d= -f2; }
+est() { q "EXPLAIN $1" | head -n 1 | sed -n 's/.*rows=\([0-9][0-9]*\).*/\1/p'; }
 # stat_rows <index>: pg_statistic rows keyed by that index, read as superuser.
 stat_rows() { echo "SELECT /* wiki_ixst_read */ count(*) FROM pg_statistic WHERE starelid = '$1'::regclass"; }
 # counters <index>: usage counters, read in a fresh session after a 1 s pause
@@ -741,11 +756,16 @@ stage_s2() {
   done
   printf '%-64s %s\n' "A4. clerk's planner estimate, lower(email) = const" \
     "$(PGUSER=clerk est "SELECT * FROM customers WHERE lower(email) = 'customer7@example.com'")" >> "$OUT/s2.txt"
+  # Expected-failure probes: GRANT on an index and SET STATISTICS on a plain
+  # index column must fail, and ANALYZE of an index only warns. Each runs in
+  # its own session; the error or warning text in s2.txt is the reading, and
+  # "(succeeded)" is written only if the statement unexpectedly works, so the
+  # stage does not stop on these errors.
   printf '\nGRANT SELECT ON customers_email_lower_idx TO clerk\n' >> "$OUT/s2.txt"
-  PGOPTIONS="$SESSION_OPTS" "$BIN/psql" -X -q -c "GRANT /* wiki_ixst_s2 */ SELECT ON customers_email_lower_idx TO clerk" \
+  PGOPTIONS="$SESSION_OPTS" "$BIN/psql" -X -q -v ON_ERROR_STOP=1 -c "GRANT /* wiki_ixst_s2 */ SELECT ON customers_email_lower_idx TO clerk" \
     >> "$OUT/s2.txt" 2>&1 && echo "(succeeded)" >> "$OUT/s2.txt"
   printf '\nALTER INDEX customers_email_idx ALTER COLUMN 1 SET STATISTICS 500\n' >> "$OUT/s2.txt"
-  PGOPTIONS="$SESSION_OPTS" "$BIN/psql" -X -q -c "ALTER /* wiki_ixst_s2 */ INDEX customers_email_idx ALTER COLUMN 1 SET STATISTICS 500" \
+  PGOPTIONS="$SESSION_OPTS" "$BIN/psql" -X -q -v ON_ERROR_STOP=1 -c "ALTER /* wiki_ixst_s2 */ INDEX customers_email_idx ALTER COLUMN 1 SET STATISTICS 500" \
     >> "$OUT/s2.txt" 2>&1 && echo "(succeeded)" >> "$OUT/s2.txt"
   run s2 "ALTER /* wiki_ixst_s2 */ INDEX customers_email_lower_idx ALTER COLUMN 1 SET STATISTICS 500"
   line s2 "B1. attstattarget of the expression column" \
@@ -760,7 +780,7 @@ stage_s2() {
   line s2 "B3. pg_stats n_distinct after RESET (n_distinct) and ANALYZE" \
     "SELECT /* wiki_ixst_read */ n_distinct FROM pg_stats WHERE tablename = 'customers_email_lower_idx'"
   printf '\nANALYZE customers_email_lower_idx\n' >> "$OUT/s2.txt"
-  PGOPTIONS="$SESSION_OPTS" "$BIN/psql" -X -q -c "ANALYZE /* wiki_ixst_s2 */ customers_email_lower_idx" >> "$OUT/s2.txt" 2>&1
+  PGOPTIONS="$SESSION_OPTS" "$BIN/psql" -X -q -v ON_ERROR_STOP=1 -c "ANALYZE /* wiki_ixst_s2 */ customers_email_lower_idx" >> "$OUT/s2.txt" 2>&1
 }
 
 stage_s3() {
@@ -894,7 +914,7 @@ done
 | Expression match, partial exclusion, hook, privilege check | [selfuncs.c:4524-4697](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L4524-L4697) |
 | `pg_stats` hides index rows from non-owners | [system_views.sql#pg_stats](../../../../raw/postgres-12/src/backend/catalog/system_views.sql#L189-L251), [acl.c#column_privilege_check](../../../../raw/postgres-12/src/backend/utils/adt/acl.c#L2465-L2515), [aclchk.c:1827-1833](../../../../raw/postgres-12/src/backend/catalog/aclchk.c#L1827-L1833), [aclchk.c:3884-3905](../../../../raw/postgres-12/src/backend/catalog/aclchk.c#L3884-L3905), [index.c:954](../../../../raw/postgres-12/src/backend/catalog/index.c#L954) |
 | B-tree and BRIN correlation from expression columns, no partial test | [selfuncs.c:6118-6213](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L6118-L6213), [selfuncs.c:7088-7131](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L7088-L7131) |
-| Default 1/200 without statistics; unique-index shortcut | [selfuncs.c:417-425](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L417-L425), [selfuncs.c#get_variable_numdistinct](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L4997-L5117), [selfuncs.h:45](../../../../raw/postgres-12/src/include/utils/selfuncs.h#L45) |
+| Default 1/200 without statistics; unique-index shortcut | [selfuncs.c:317-327](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L317-L327), [selfuncs.c:417-425](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L417-L425), [selfuncs.c#get_variable_numdistinct](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L4997-L5117), [selfuncs.h:45](../../../../raw/postgres-12/src/include/utils/selfuncs.h#L45) |
 | No expressions in `CREATE STATISTICS` | [statscmds.c:190-207](../../../../raw/postgres-12/src/backend/commands/statscmds.c#L190-L207) |
 | `SET STATISTICS` only on expression key columns | [tablecmds.c#ATExecSetStatistics](../../../../raw/postgres-12/src/backend/commands/tablecmds.c#L6787-L6868), [alter_table.out:99-121](../../../../raw/postgres-12/src/test/regress/expected/alter_table.out#L99-L121) |
 | Metapage statistics (B-tree, GIN) and their readers | [nbtree.h#BTMetaPageData](../../../../raw/postgres-12/src/include/access/nbtree.h#L97-L110), [nbtpage.c#_bt_getrootheight](../../../../raw/postgres-12/src/backend/access/nbtree/nbtpage.c#L575-L626), [nbtree.c#_bt_vacuum_needs_cleanup](../../../../raw/postgres-12/src/backend/access/nbtree/nbtree.c#L788-L845), [ginblock.h:76-82](../../../../raw/postgres-12/src/include/access/ginblock.h#L76-L82), [selfuncs.c:6699-6740](../../../../raw/postgres-12/src/backend/utils/adt/selfuncs.c#L6699-L6740) |
