@@ -6,7 +6,7 @@ It is source-backed: durable claims should cite PostgreSQL source files, functio
 
 ## Current Status
 
-PostgreSQL 18 is the current primary version. Use [versions](versions.md) as the main version index, then enter the PG 18 wiki through [v18/index](v18/index.md).
+[PostgreSQL 18](v18/index.md) is the primary version. New questions and ingests default to this version unless you specify another.
 
 ## Source Evidence
 
@@ -18,8 +18,15 @@ Use the [Wiki Glossary (unverified)](glossary.md) for PostgreSQL jargon and sour
 
 ## Source Checkouts
 
-- PostgreSQL 18: `raw/postgres-18/`, branch `REL_18_STABLE`, pinned commit `6cb307251c5c6261286c1566496920976640108e`.
-- PostgreSQL 12: `raw/postgres-12/`, branch `REL_12_STABLE`, pinned commit `45b88269a353ad93744772791feb6d01bc7e1e42`.
+Find the branch and exact commit for each checkout in the [Supported Versions table](versions.md#supported-versions). Check that the local checkout’s `HEAD` matches that commit before following source citations. Line numbers can change between commits.
+
+| Wiki home | Local checkout |
+|---|---|
+| [PostgreSQL 19](v19/index.md) | `raw/postgres-19/` |
+| [PostgreSQL 18](v18/index.md) | `raw/postgres-18/` |
+| [PostgreSQL 17](v17/index.md) | `raw/postgres-17/` |
+| [PostgreSQL 14](v14/index.md) | `raw/postgres-14/` |
+| [PostgreSQL 12](v12/index.md) | `raw/postgres-12/` |
 
 ## Maintenance Tooling
 

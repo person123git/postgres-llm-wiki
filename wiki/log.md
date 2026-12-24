@@ -2965,3 +2965,20 @@ Append one entry after every scaffold change, version lifecycle event, ingest, t
 - Navigation: the page's blurbs in `wiki/index.md` and `wiki/v12/index.md` now say it was reviewed, fixed and re-measured; `versions.md` unchanged (no coverage change).
 - Teardown: both invocations' `stop` stage and exit trap found no `postmaster.pid`, no server process naming the data directory, no surviving postmaster PID, no socket or lock file, and `pg_isready` status 2. The `clean` stage deleted `.wiki-runtime/tmp/ixst/`; the extracted script was deleted. A final `ps -A -o pid= -o args=` search matched only the checking shell. Nothing is kept.
 - Lint: `.wiki-runtime/venv/bin/python scripts/wiki_lint` reported 7,403 errors and 0 warnings, all from the `raw/postgres-14` and `raw/postgres-18` checkouts missing on this host, unchanged from the baseline; none involves v12, the page, the glossary, the indexes or the log.
+
+## [2026-12-24] review and fix | README setup and coverage
+
+- Request “follow agents.md, review the readme.md” became “Follow AGENTS.md and review README.md.” Capitalized the opening word and filenames, replaced the comma with “and”, removed “the” and added a period. After the report, “fix in place” became “Fix in place.” Capitalized the opening word and added a period.
+- Fixed all seven README findings. Linked the manifest for pins and the five landing pages for coverage, removed obsolete counts and deleted sampling topics, clarified checkout requirements, clone depth, runtime directories and verification status.
+- Contradiction check compared the README with AGENTS.md, both templates, scripts/wiki_lint, the manifest, the indexes, tracked question pages and checkout metadata. Seven README findings fixed. Two separate navigation issues reported without edits. The Current Primary footer and overview still give the former v18 pin. The global and v17 index introductions still say 115 B-tree tests where the shared protocol defines 113.
+- Glossary review covered the pins and relevant terms including VACUUM, GUC, pgstatindex, pg_plan_advice and REPACK. No glossary change needed for this README. No service, measurement, fetch or sandbox was needed.
+- Validation baseline from the read-only lint check was 132 errors involving v19 and five checkout warnings. The local v19 checkout lacks the manifest commit.
+- Validation after editing passed for all 14 local README links, all five version statuses and git diff --check. The project venv run of scripts/wiki_lint matched the baseline of 132 errors and five warnings. No finding involved the edited files.
+
+## [2026-12-24] fix | Align the overview and primary version with the manifest
+
+- “fix also overview.md and versions.md” became “Also fix overview.md and versions.md.” Moved “also” before the verb, capitalized it and added a period.
+- The [overview](overview.md) now lists all five checkout paths and wiki homes. Both it and [Current Primary](versions.md#current-primary) point to [Supported Versions](versions.md#supported-versions) for exact pins. The manifest rows and dated coverage notes are unchanged.
+- Contradiction check fixed one stale v18 pin in two locations. The primary row matches local v18 HEAD at `baa7b142aace6821ce085906f314a75bcc4d95c8`. Checked the README, global index, landing pages, glossary pins and lint manifest parser. No glossary change needed. The previously reported v17 test count in the two indexes remains outside scope.
+- Checked the edited links and all five version mappings. No service, fetch or measurement was needed. Lint baseline was 132 v19 errors and five checkout warnings.
+- Project venv lint matched the baseline. The local v19 checkout lacks the pinned commit. No errors or warnings involved the edited files.

@@ -1,67 +1,64 @@
 # PostgreSQL Engine Wiki
 
-An LLM-maintained knowledge base for PostgreSQL engine internals, built with version-pinned raw source evidence.
+This LLM-maintained wiki explains PostgreSQL internals. Each question page pairs a question with an answer grounded in the pinned source for its target version. Unresolved points appear under `## Open Questions`.
 
-## Overview
-
-This repository documents PostgreSQL internals through source-cited wiki pages. Every behavioral claim should cite the matching PostgreSQL checkout under `raw/postgres-NN/`; uncertainty is preserved under `Open Questions`.
-
-This wiki is based on the LLM wiki concept from [Andrej Karpathy's gist](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f), adapted for maintaining technical documentation with version-pinned source evidence.
+The project adapts [Andrej Karpathy’s LLM wiki concept](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) to version-specific technical documentation.
 
 ## Supported Versions
 
-| Version | Status | Branch | Pinned Commit |
-|---------|--------|--------|---|
-| 19 | Active | `master` (`19beta1`) | `298bdd379552148f6043b4595374a7a6fbdd13c3` |
-| 18 | Primary | `REL_18_STABLE` | `6cb307251c5c6261286c1566496920976640108e` |
-| 17 | Active | `REL_17_STABLE` | `54eeefaedbee0385529f3edf321bb99e49232aaa` |
-| 12 | Legacy | `REL_12_STABLE` | `45b88269a353ad93744772791feb6d01bc7e1e42` |
+Use the [Supported Versions table](wiki/versions.md#supported-versions) for the exact branch and commit that each version’s citations refer to. The primary version is the default for new questions.
 
-See [versions](wiki/versions.md) for full version index.
+| PostgreSQL | Status | Selected topics |
+|---|---|---|
+| [19](wiki/v19/index.md) | Active | `pg_plan_advice`, `REPACK`, parallel autovacuum, configuration defaults |
+| [18](wiki/v18/index.md) | Primary | Buffer partitioning, custom statistics, vacuum hooks, logical replication, row-level security |
+| [17](wiki/v17/index.md) | Active | Query planner tutorial, index bloat, concurrent index builds, partitioning |
+| [14](wiki/v14/index.md) | Active | Functions in `WHERE` clauses, MultiXact performance, row-level security |
+| [12](wiki/v12/index.md) | Legacy | Join selectivity, expression index statistics, `pgstatindex`, corruption checks, `psql` |
 
 ## Getting Started
 
-A clone is ready to read. Every page under `wiki/` is committed Markdown, so nothing is generated, compiled, or rebuilt to use the wiki.
+Open a fresh working copy in VS Code or another Markdown viewer that follows relative links. You can read, search and follow wiki links without installing tools or downloading PostgreSQL.
 
-1. Open the clone in VS Code, or any Markdown viewer that follows relative links. Wiki navigation and source citations are plain relative Markdown links — no Obsidian wikilinks — so the built-in preview follows them with no extension installed.
-2. Enter through [wiki/index.md](wiki/index.md) for the global catalog, [wiki/versions.md](wiki/versions.md) for the supported versions and their exact source pins, or a version landing page such as [wiki/v18/index.md](wiki/v18/index.md).
-3. Read [AGENTS.md](AGENTS.md) before asking an agent to add or change a page. It is the authority for evidence, citation, verification, and bookkeeping rules.
+- Browse the [global catalog](wiki/index.md) or choose a version above for its questions and codebase navigation guide.
+- Look up terms in the [Wiki Glossary (unverified)](wiki/glossary.md). Each entry names the versions it covers.
+- Use the indexes for navigation. For evidence, follow the source citations on content pages. These links need the matching local checkout described below.
+
+A title marked `(unverified)` means a human has yet to mark the page as verified. The separate `verified_by_agent` field records whether an agent has completed a full source check. See the [verification rules](AGENTS.md#mandatory-verification-fields).
+
+Read [AGENTS.md](AGENTS.md) before asking an agent to add or change a page.
 
 ### Query the wiki with an LLM CLI harness
 
-Reading the pages is half of it. New answers come from asking an LLM CLI harness — an agent running in your terminal with read and write access to the clone — to do the work under the repo's rules. Use this prompt format:
+Give a terminal agent read and write access to the working copy. If the source is missing, explicitly request the fetch first. For example, to ask about PostgreSQL 18, use these prompts in order.
 
 ```text
-Follow AGENTS.md. In PostgreSQL vNN, question: <your question>
+Follow AGENTS.md. Fetch PostgreSQL 18 into raw/postgres-18/ at the exact commit in the Supported Versions table in wiki/versions.md.
 ```
-
-For example:
 
 ```text
-Follow AGENTS.md. In PostgreSQL v18, question: how does VACUUM decide to truncate a relation?
+Follow AGENTS.md. In PostgreSQL 18, how does VACUUM decide to truncate a relation?
 ```
 
-- `Follow AGENTS.md` binds the agent to the evidence, citation, verification, and bookkeeping rules. Some harnesses load `AGENTS.md` on their own; naming it makes the binding explicit either way.
-- `In PostgreSQL vNN` picks the pinned checkout the answer must cite, and the wiki tree the page lands in. Omit it and the agent works on the primary version and says so.
-- The answer is filed as a page, not chat output: a `type: question` page under `wiki/vNN/questions/<category>/` that restates your question verbatim, answers it inline with citations into `raw/postgres-NN/`, and lists what stayed unresolved under `## Open Questions`. The agent then updates the indexes and appends to `wiki/log.md`.
-- Typos do not cost a round trip: `AGENTS.md` has the agent correct typos and grammar itself, restate the corrected question on the page, and record each correction in `wiki/log.md`, or in its reply when the task writes no log entry. It asks before drafting only when a correction could change the meaning, or when you asked to keep your wording as written.
-- In a fresh clone the first thing to ask for is the evidence base itself, since the agent cannot cite what is not on disk.
+If you omit the version, the agent uses the primary version and states that assumption. It files your question and the cited answer together under `wiki/vNN/questions/<category>/`, updates the indexes and appends to [the log](wiki/log.md).
+
+The agent corrects typos and grammar before restating your question verbatim. It records the original wording and corrections in the log, or in its reply when there is no log entry. It asks first if a correction could change the meaning or you requested that the wording stay unchanged.
 
 ### What a clone does not carry
 
-`.gitignore` excludes the evidence base and the runtime directory, so a fresh clone is far smaller than a working copy.
+Git excludes the PostgreSQL checkouts and the project runtime. What you need depends on the task.
 
-| Absent after cloning | What it costs you | How it comes back |
-|---|---|---|
-| `raw/postgres-NN/` pinned PostgreSQL checkouts | Citation links point at files that are not on disk, so they do not open, and `scripts/wiki_lint` reports `missing source checkout for vNN` plus one broken-citation error per cited range. | The LLM harness fetches them. Ask the agent for the version you need; it must park the checkout on the exact commit [wiki/versions.md](wiki/versions.md) pins, because lint compares `HEAD` against that pin and cited line numbers are only valid there. Each checkout is a full PostgreSQL clone, roughly 0.6-0.9 GB. |
-| `.wiki-runtime/` (venv, caches, logs, sandboxes) | `scripts/wiki_lint` refuses to run, because the scripts require the project venv. | Create it once per clone: `python3 -m venv .wiki-runtime/venv`. The tooling makes its own cache, log, and tmp subdirectories. |
-
-Wiki prose does not depend on either one: reading, searching, and following page links all work in a bare clone. Only citation links and lint need `raw/postgres-NN/`.
+| Task | Prerequisites |
+|---|---|
+| Open source citations, answer a question or verify claims | The matching `raw/postgres-NN/` checkout at the exact manifest commit. Treat its files as read-only. |
+| Investigate historical changes | The relevant Git history and file contents. A shallow or partial clone may lack them. Request any additional fetch explicitly. |
+| Run a page’s measurements | The source checkouts and build tools listed in its `## Measurement Script`. The script creates its sandbox under `.wiki-runtime/tmp/`. |
+| Lint the wiki | The project virtual environment. Lint checks **every supported version**, so each missing checkout produces errors even if you edited only one version. |
 
 ### If you will edit pages
 
 ```bash
-python3 -m venv .wiki-runtime/venv                # once per clone; requirements.txt pins no packages
+python3 -m venv .wiki-runtime/venv                # once per clone (no packages required)
 .wiki-runtime/venv/bin/python scripts/wiki_lint   # after every wiki-facing change
 ```
 
@@ -72,9 +69,7 @@ line ranges within the file. The parser accepts code-formatted link labels and a
 destinations, ignores fenced examples, and rejects retired Obsidian source citations.
 
 Errors produce a failing exit status. Add `--warnings-as-errors` to fail on warnings too.
-Having all pinned checkouts present does not guarantee a clean run: page defects and dirty
-source checkouts are also reported. Lint does not establish that a citation supports a claim;
-the manual evidence and glossary checks in `AGENTS.md` still apply.
+The linter reports dirty source checkouts as warnings. It creates `.wiki-runtime/cache/wiki_lint/` and `.wiki-runtime/logs/`. It scans Markdown under `wiki/`, so check README links separately. Review citation support, glossary entries and contradictions by hand as [AGENTS.md](AGENTS.md#mandatory-lint) requires.
 
 ## Project Structure
 
@@ -83,21 +78,7 @@ the manual evidence and glossary checks in `AGENTS.md` still apply.
 - `scripts/`: Tooling scripts
 - `.wiki-runtime/`: Generated artifacts and venv
 
-## Coverage Summary
-
-**PostgreSQL 19** (Active): 2 filed questions covering the new `pg_plan_advice` contrib module and the new in-core `REPACK` / `REPACK (CONCURRENTLY)` command, each with scoped source history.
-
-**PostgreSQL 18** (Primary): 11 filed questions covering buffer partitioning, custom cumulative statistics, vacuum/autovacuum extension hooks, B-tree leaf density during vacuum, pgstatindex approximation and sampling, `pg_stat_statements` mechanics, `track_activity_query_size`, `EXPLAIN (ANALYZE, BUFFERS)`, and GUC default-value changes since v12.
-
-**PostgreSQL 17** (Active): 3 filed questions covering the contrib extension inventory, GUC default-value changes since v12, and a pgstatindex sampling-variant proposal.
-
-**PostgreSQL 12** (Legacy): 9 filed questions covering foreign-key join selectivity, pgstatindex calculation behavior, B-tree leaf density and fragmentation, the bloated-index query planner, `psql` environment/timeout behavior, `pg_stat_statements`, `EXPLAIN (ANALYZE, BUFFERS)`, and a pgstatindex sampling-variant proposal.
-
-All pages are source-backed with citations to the pinned PostgreSQL checkouts. Recent work includes comprehensive behavioral verification and citation precision audits. See [log](wiki/log.md) for recent activity.
-
 ## More Information
 
-- [The Idea](idea.md): The core concept behind LLM-maintained wikis
-- [AGENTS.md](AGENTS.md): Instructions for contributing to the wiki
-
-For detailed coverage, start with [versions](wiki/versions.md) or the version-specific landing pages: [v19/index](wiki/v19/index.md), [v18/index](wiki/v18/index.md), [v17/index](wiki/v17/index.md), [v12/index](wiki/v12/index.md).
+- [The Idea](idea.md) describes the LLM wiki approach.
+- [Wiki log](wiki/log.md) records recent work and validation results.

@@ -6782,7 +6782,4 @@ No PostgreSQL versions have been archived yet.
 
 ## Current Primary
 
-- PostgreSQL 18
-- Source path: `raw/postgres-18/`
-- Branch: `REL_18_STABLE`
-- Pinned commit: `6cb307251c5c6261286c1566496920976640108e`
+[PostgreSQL 18](v18/index.md) is the default for new questions and ingests. Use the row marked `primary` in [Supported Versions](#supported-versions) for the branch and exact commit of `raw/postgres-18/`.
