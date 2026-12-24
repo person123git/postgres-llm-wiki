@@ -2982,3 +2982,10 @@ Append one entry after every scaffold change, version lifecycle event, ingest, t
 - Contradiction check fixed one stale v18 pin in two locations. The primary row matches local v18 HEAD at `baa7b142aace6821ce085906f314a75bcc4d95c8`. Checked the README, global index, landing pages, glossary pins and lint manifest parser. No glossary change needed. The previously reported v17 test count in the two indexes remains outside scope.
 - Checked the edited links and all five version mappings. No service, fetch or measurement was needed. Lint baseline was 132 v19 errors and five checkout warnings.
 - Project venv lint matched the baseline. The local v19 checkout lacks the pinned commit. No errors or warnings involved the edited files.
+
+## [2026-12-24] scaffold | Keep agent instructions below the observed 32 KiB cutoff
+
+- The request ‘fix just "instruction truncation"’ became ‘Fix just "instruction truncation".’ Capitalized the first word and added a period.
+- Split AGENTS.md into a 16,186-byte root and six task guides. The root tells agents which guides to read. All 30 original top-level sections remain intact exactly once. Each file is under 24 KiB.
+- Checked the new instructions against all original sections, README links, both templates and scripts/wiki_lint. No new contradictions found. Earlier review findings remain outside the requested scope. Glossary review required no changes. No service or measurement ran.
+- Lint baseline was 132 errors involving v19 and five checkout warnings. The local v19 checkout lacks the pinned commit. Final lint matched the baseline.
