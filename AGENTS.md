@@ -76,6 +76,12 @@ Name the conflict and the rule you followed in your response.
 - Never answer one PostgreSQL version with evidence from another version.
 - The shared glossary may cite multiple pinned checkouts, but each definition or version-specific qualification must identify the version its evidence supports; see `MANDATORY Shared Glossary`. A glossary link never replaces matching-version source evidence on a consumer page.
 
+### MANDATORY Citation Review
+
+- Review every citation one by one in every document you create, edit, or review, including report-only reviews. Cover the entire document, including unchanged sections and every occurrence of a repeated citation. Sampling and spot checks are unacceptable regardless of document length or citation count.
+- For each occurrence, read the full cited range in the matching pinned checkout. Check that the label identifies the cited source and that the passage supports the exact claim and qualifications at that location. Automated link, symbol, and line-range checks cannot replace this reading.
+- Track each occurrence as you go. If any remain unchecked, identify them and report the review as incomplete. Never claim full coverage or set a `verified_by_agent:` timestamp on the strength of a partial review.
+
 ## MANDATORY Prompt Hygiene
 
 - If a user question or any prompt that drives document generation contains typos or grammatical errors, correct them without asking. Wherever a rule calls for a verbatim restatement, restate the corrected prompt.
@@ -95,7 +101,7 @@ Name the conflict and the rule you followed in your response.
 ## MANDATORY Verification Fields
 
 - `verified:` is human-only. Agents must not set, change, or remove it.
-- `verified_by_agent:` records agent verification. Use `not yet` for drafts. Use the timestamp form only after re-checking every claim against pinned raw source.
+- `verified_by_agent:` records agent verification. Use `not yet` for drafts. Use the timestamp form only after re-checking every claim against pinned raw source and completing `MANDATORY Citation Review`.
 - New filed question pages use this exact front matter order, and must include a `## Question` section that restates the user prompt verbatim plus an inline `## Answer` section:
 
 ```yaml

@@ -3006,3 +3006,10 @@ Append one entry after every scaffold change, version lifecycle event, ingest, t
 - Contradiction check: compared the lead, comparison, walkthrough, test notes, evidence map and open questions with the pinned source, both navigation entries, the manifest, the glossary and related PostgreSQL 12 pages. Fixed one overbroad claim about BRIN range exclusion and found no copies on other pages. Added a pinned PostgreSQL 12 note to BRIN summarization in the shared glossary. No matching version-local common concept covers this mechanism.
 - Validation: static source, citation and anchor checks. No database service or measurements ran.
 - Lint: 132 pre-existing PostgreSQL 19 pin and citation errors, five source-checkout warnings, and no diagnostics in the edited files.
+
+## [2026-12-30] scaffold | Require individual review of every citation
+
+- Original request “update agents.md to enforce that independetly of the scale or size of document all citation needs to be review one by one and sample is unaceptable” became “Update AGENTS.md to require reviewers to check every citation one by one, regardless of document size. Sampling is unacceptable.” Capitalized the opening word and filename, corrected “independetly” to “regardless” in context, simplified the size phrase, fixed agreement and verb form in “all citation needs to be review,” changed “sample” to “sampling,” corrected “unaceptable,” and added punctuation.
+- Added mandatory citation review to AGENTS.md. Each occurrence requires reading the full cited passage against the claim. Sampling cannot establish coverage, and incomplete reviews cannot earn an agent verification timestamp.
+- Compared the rule with the other instructions, all six guides, both templates, README.md and the citation checks in scripts/wiki_lint. Found no contradictions. The glossary needed no changes. No services or measurements ran.
+- Final lint matched the baseline of 132 PostgreSQL 19 errors and five checkout warnings. The local PostgreSQL 19 checkout lacks the pinned commit. Neither edited file had diagnostics.
